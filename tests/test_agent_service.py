@@ -43,7 +43,14 @@ def test_search_versions_filters_pagination_and_literal_input(serving):
     assert service.search_sections('unicorn')['items'][0]['version_ordinal']==1
     assert not service.search_sections('tenant',edition=2021)['items']
     assert not service.search_sections('tenant',chapter='91')['items']
-    assert len(service.search_sections('ORS 90.100')['items'])==2
+    exact = service.search_sections('ORS 90.100', edition=2023, chapter='90', limit=1)
+    assert exact['items'][0]['id'] == 'ors:2023:90.100:v0'
+    assert exact['next_offset'] == 1
+    alternate = service.search_sections('90.100', offset=1)['items'][0]
+    assert alternate['version_ordinal'] == 1
+    assert alternate['excerpt'] == 'Future wording about a unicorn.'
+    assert not service.search_sections('90.100', chapter='91')['items']
+    assert not service.search_sections('90.100', edition=2021)['items']
     assert not service.search_sections('tenant OR injected')['items']
     for query in ('', '%%%','x'*301):
         with pytest.raises(ValueError):service.search_sections(query)

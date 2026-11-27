@@ -3,7 +3,7 @@ const $ = id => document.getElementById(id);
 const esc = s => String(s ?? '').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const cache = new Map();
 async function data(path) { if(!cache.has(path)) cache.set(path,fetch(`data/${path}.json`).then(r=>{if(!r.ok) throw Error(`Could not load ${path}. Try again.`);return r.json();}).catch(e=>{cache.delete(path);throw e;}));return cache.get(path); }
-let catalog,index,actions,reviews,mode='search',page=0,hits=[],epoch=0,detailEpoch=0,routeEpoch=0;
+let catalog,index,mode='search',page=0,hits=[],epoch=0,detailEpoch=0,routeEpoch=0;
 let hybridReasons=new Map();
 const labels={operative:'Operative text',repealed:'Repealed',renumbered:'Renumbered',note_only:'Note only',series_membership:'Series membership',session_law_provision:'Session-law provision',incidental_repeal_reference:'Incidental repeal reference',unresolved:'Needs review'};
 const fmt=n=>n.toLocaleString();
@@ -47,8 +47,10 @@ async function search(){
         }catch(e){hybridNote=' · Synonym search unavailable; text matches only';}
       }
     }else if(mode==='changes'){
+      const actions=await data('actions');
       found=actions.filter(a=>(!filter||a.action_type===filter)&&(!chapter||(a.affected_ors_section||'').split('.')[0]===chapter)&&(!q||words(q).every(w=>`${a.bill_number} ${a.affected_ors_section||''} ${a.session_law_chapter} ${a.session_law_section} ${a.condition_text||''}`.toLowerCase().includes(w))));
     }else{
+      const reviews=await data('reviews');
       found=reviews.filter(r=>(!filter||r.disposition===filter)&&(!q||words(q).every(w=>`${r.text} ${r.category} ${r.clause}`.toLowerCase().includes(w))));
     }
     if(current!==epoch)return;
@@ -79,8 +81,8 @@ async function sectionDetail(id){
   $('detail').innerHTML='<p class="loading">Loading section…</p>';
   const chapter=catalog.chapters.find(c=>c.chapter_number===row[1]),chunk=await data(`chapters/${row[1]}`);
   if(current!==detailEpoch)return;
-  const s=chunk.sections[id],related=actions.filter(a=>a.affected_ors_section===id);
-  $('detail').innerHTML=`<div class="detail-top"><span class="eyebrow">ORS ${esc(id)}</span><span class="badge">2023 printed edition</span>${source(chapter.source_url)}</div><h2>${esc(row[2]||'Section '+id)}</h2><p class="note">Chapter ${esc(row[1])} · ${esc(chapter.title)}</p>${s.versions.length>1?'<div class="notice">Multiple texts appear in this edition. Printed order does not determine which version applies on a given date. Read the publication notes.</div>':''}<div class="version-controls"><div><label for="version">Printed version</label><select id="version">${s.versions.map((v,i)=>`<option value="${i}">Version ${i+1} · ${esc(labels[v.status]||v.status)}</option>`).join('')}</select></div>${s.versions.length>1?'<button class="secondary" id="compare">Compare versions</button>':''}</div><div id="version-text"></div>${notesBlock('Pending & publication change notes',s.pending)}${notesBlock('Publication notes & source credits',s.notes)}${notesBlock('Chapter notes',chunk.notes)}<h3>Linked session-law actions (${related.length})</h3>${related.map(a=>`<a class="result" href="#changes?id=${a.id}"><span class="number">${esc(a.action_type)} · ${esc(a.bill_number)}</span><strong>Chapter ${a.session_law_chapter}, § ${esc(a.session_law_section)}</strong><span class="meta">${a.condition_text?esc(a.condition_text):'2023 session law'}</span></a>`).join('')||'<p class="note">No direct action is linked in this dataset. This does not establish that the section is unchanged.</p>'}`;
+  const s=chunk.sections[id];
+  $('detail').innerHTML=`<div class="detail-top"><span class="eyebrow">ORS ${esc(id)}</span><span class="badge">2023 printed edition</span>${source(chapter.source_url)}</div><h2>${esc(row[2]||'Section '+id)}</h2><p class="note">Chapter ${esc(row[1])} · ${esc(chapter.title)}</p>${s.versions.length>1?'<div class="notice">Multiple texts appear in this edition. Printed order does not determine which version applies on a given date. Read the publication notes.</div>':''}<div class="version-controls"><div><label for="version">Printed version</label><select id="version">${s.versions.map((v,i)=>`<option value="${i}">Version ${i+1} · ${esc(labels[v.status]||v.status)}</option>`).join('')}</select></div>${s.versions.length>1?'<button class="secondary" id="compare">Compare versions</button>':''}</div><div id="version-text"></div>${notesBlock('Pending & publication change notes',s.pending)}${notesBlock('Publication notes & source credits',s.notes)}${notesBlock('Chapter notes',chunk.notes)}<div id="linked-actions">Loading linked actions…</div>`;
   function version(v){return `<p class="badge">${esc(labels[v.status]||v.status)}</p><div class="text">${esc(v.content_text||'No body text printed.')}</div>${v.source_credit?`<p class="note">${esc(v.source_credit)}</p>`:''}${JSON.parse(v.publication_notes||'[]').map(t=>`<p class="notice">${esc(t)}</p>`).join('')}`;}
   $('version').onchange=()=>{$('version-text').innerHTML=version(s.versions[Number($('version').value)]);};$('version').onchange();
   if($('compare'))$('compare').onclick=()=>{
@@ -88,9 +90,19 @@ async function sectionDetail(id){
     $('version-text').innerHTML=`<div class="compare"><section><h3>Version ${first+1}</h3>${version(s.versions[first])}</section><section><label for="compare-version">Compare with</label><select id="compare-version">${s.versions.map((v,i)=>`<option value="${i}" ${i===second?'selected':''}>Version ${i+1}</option>`).join('')}</select><div id="compare-text">${version(s.versions[second])}</div></section></div>`;
     $('compare-version').onchange=()=>{$('compare-text').innerHTML=version(s.versions[Number($('compare-version').value)]);};
   };
+  try {
+    const actions = await data('actions');
+    if (current !== detailEpoch) return;
+    const related = actions.filter(action => action.affected_ors_section === id);
+    $('linked-actions').innerHTML = `<h3>Linked session-law actions (${related.length})</h3>${related.map(a=>`<a class="result" href="#changes?id=${a.id}"><span class="number">${esc(a.action_type)} · ${esc(a.bill_number)}</span><strong>Chapter ${a.session_law_chapter}, § ${esc(a.session_law_section)}</strong><span class="meta">${a.condition_text?esc(a.condition_text):'2023 session law'}</span></a>`).join('')||'<p class="note">No direct action is linked in this dataset. This does not establish that the section is unchanged.</p>'}`;
+  } catch (e) {
+    if (current === detailEpoch) error(e, 'linked-actions');
+  }
 }
 async function actionDetail(id){
   const current=++detailEpoch;
+  const actions=await data('actions');
+  if(current!==detailEpoch)return;
   if(!actions.some(a=>a.id===id))throw Error('Action not found.');
   $('detail').innerHTML='<p class="loading">Loading action…</p>';
   const a=await data(`actions/${id}`);if(current!==detailEpoch)return;
@@ -99,8 +111,11 @@ async function actionDetail(id){
   text+=esc(slice(last));
   $('detail').innerHTML=`<div class="detail-top"><span class="eyebrow">${esc(a.action_type)}</span><span class="badge">${esc(a.bill_number)}</span>${source(a.source_url)}</div><h2>${esc(a.affected_ors_section?'ORS '+a.affected_ors_section:'New provision · ORS number unassigned')}</h2><p class="note">Oregon Laws ${a.session_year}, chapter ${a.session_law_chapter}, section ${esc(a.session_law_section)}</p>${a.condition_text?`<div class="notice"><strong>Conditional instruction</strong><br>${esc(a.condition_text)}. The parser preserves this condition; it does not resolve whether it was satisfied.</div>`:''}<details><summary>Complete operative clause</summary><p class="note">${esc(a.operative_text)}</p></details><div class="legend"><ins>Addition</ins><del>Deletion</del><span>Plain text: retained</span></div><div class="text">${text}</div>${a.affected_ors_section&&index.some(r=>r[0]===a.affected_ors_section)?`<p><a href="#search?id=${encodeURIComponent(a.affected_ors_section)}">Read printed ORS ${esc(a.affected_ors_section)}</a></p>`:''}`;
 }
-function reviewDetail(id){
-  ++detailEpoch;const r=reviews.find(r=>r.id===id);if(!r)throw Error('Review item not found.');
+async function reviewDetail(id){
+  const current=++detailEpoch;
+  const reviews=await data('reviews');
+  if(current!==detailEpoch)return;
+  const r=reviews.find(r=>r.id===id);if(!r)throw Error('Review item not found.');
   $('detail').innerHTML=`<div class="detail-top"><span class="eyebrow">${esc(labels[r.category]||r.category)}</span>${source(r.source_url)}</div><h2>Section ${esc(r.clause)}</h2><div class="notice">${esc(r.explanation)}<br>Classification is rule-based and retains the original evidence.</div><p class="note">Parser diagnostic: ${esc(r.reason)}</p><div class="text">${esc(r.text)}</div>`;
 }
 async function route(){
@@ -117,7 +132,25 @@ async function route(){
   document.querySelector('label[for="filter"]').textContent=mode==='search'?'Printed status':mode==='changes'?'Action type':'Review disposition';
   if(changed)$('filter').innerHTML=mode==='search'?'<option value="">All statuses</option><option value="operative">Operative text</option><option value="repealed">Repealed</option><option value="renumbered">Renumbered</option><option value="note_only">Note only</option>':mode==='changes'?'<option value="">All actions</option><option>AMEND</option><option>REPEAL</option><option>ADD</option>':'<option value="">All clauses</option><option value="review_required">Needs review</option><option value="expected_scope">Expected scope exclusion</option>';
   const id=new URLSearchParams(query||'').get('id');
-  try{await search();if(current!==routeEpoch)return;if(id){if(mode==='search')await sectionDetail(id);else if(mode==='changes')await actionDetail(id);else reviewDetail(id);if(matchMedia('(max-width:760px)').matches)$('detail').scrollIntoView({behavior:'smooth'});}}catch(e){if(current===routeEpoch)error(e);}
+  try {
+    if (changed || current === 1) {
+      hits = [];
+      $('result-list').innerHTML = '';
+      $('pagination').innerHTML = '';
+      await search();
+    } else {
+      renderResults();
+    }
+    if (current !== routeEpoch || !id) return;
+    if (mode === 'search') await sectionDetail(id);
+    else if (mode === 'changes') await actionDetail(id);
+    else await reviewDetail(id);
+    if (current === routeEpoch && matchMedia('(max-width:760px)').matches) {
+      $('detail').scrollIntoView({behavior:'smooth'});
+    }
+  } catch (e) {
+    if (current === routeEpoch) error(e);
+  }
 }
 async function chapterDetail(){
   await search();if(mode!=='search'||!$('chapter').value)return;
@@ -126,7 +159,7 @@ async function chapterDetail(){
   $('detail').innerHTML=`<div class="detail-top"><span class="eyebrow">Chapter ${esc(number)}</span>${source(c.source_url)}</div><h2>${esc(c.title)}</h2><p class="note">${fmt(c.section_count)} identified sections in the 2023 printed edition.</p>${chapter.notes.map(n=>`<div class="text">${esc(n.note_text)}</div>`).join('')}${notesBlock('Chapter change notices',chapter.pending||[])}<p class="note">Choose a result to read a section and its evidence.</p>`;}catch(e){error(e);}
 }
 async function start(){
-  [catalog,index,actions,reviews]=await Promise.all(['catalog','index','actions','reviews'].map(data));
+  [catalog,index]=await Promise.all(['catalog','index'].map(data));
   $('chapter').innerHTML+='<option disabled>────────────</option>'+catalog.chapters.map(c=>`<option value="${esc(c.chapter_number)}">${esc(c.chapter_number)} · ${esc(c.title||'Untitled chapter')}</option>`).join('');
   $('review-count').textContent=fmt(catalog.unresolved);
   $('metrics').innerHTML=[[catalog.sections,'sections'],[catalog.chapters.length,'chapters'],[catalog.amendments,'actions']].map(([n,label])=>`<div><strong>${fmt(n)}</strong><span>${label}</span></div>`).join('');

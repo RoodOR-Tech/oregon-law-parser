@@ -123,9 +123,13 @@ class AgentData:
         except ValueError:
             exact = None
         if exact:
+            # SQLite flattens this projection and can use the relational primary keys.
+            relation = """(SELECT v.*, s.chapter_number
+                FROM section_versions v JOIN sections s USING(edition_year, ors_section)) f"""
             filters.insert(0,'f.ors_section=?'); args.insert(0,exact)
             excerpt, rank = 'substr(f.content_text,1,400)', '0.0'
         else:
+            relation = 'agent_fts f'
             words = re.findall(r'\w+',query,flags=re.UNICODE)
             if not words:
                 raise ValueError('query must contain a word or citation')
@@ -134,7 +138,7 @@ class AgentData:
         sql = f'''SELECT f.ors_section, f.edition_year,f.chapter_number,f.version_ordinal,f.status,
             f.catchline,{excerpt} AS excerpt,{rank} AS rank,c.source_url,
             'ors:'||f.edition_year||':'||f.ors_section||':v'||f.version_ordinal AS id
-            FROM agent_fts f LEFT JOIN chapter_sources c ON c.edition_year=f.edition_year AND c.chapter_number=f.chapter_number
+            FROM {relation} LEFT JOIN chapter_sources c ON c.edition_year=f.edition_year AND c.chapter_number=f.chapter_number
             WHERE {' AND '.join(filters)} ORDER BY rank,f.edition_year DESC,f.ors_section,f.version_ordinal LIMIT ? OFFSET ?'''
         with closing(connect(self.database)) as db:
             rows = db.execute(sql,args+[limit+1,offset]).fetchall()

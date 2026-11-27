@@ -23,24 +23,32 @@ def export_explorer(database, output):
         if len(years) != 1:
             raise ValueError('Explorer export requires one edition per database')
         index, postings = [], defaultdict(list)
-        def grouped(sql, key):
+        def grouped(sql, key, params=()):
             groups = defaultdict(list)
-            for row in rows(sql):
-                groups[row[key]].append(row)
+            for row in db.execute(sql, params):
+                groups[row[key]].append(dict(row))
             return groups
-        all_versions = grouped('SELECT * FROM section_versions ORDER BY edition_year,ors_section,version_ordinal', 'ors_section')
         all_notes = grouped('SELECT ors_section,note_kind,note_text FROM section_notes ORDER BY id', 'ors_section')
         all_pending = grouped('SELECT * FROM pending_changes ORDER BY id', 'target_section')
         chapter_pending = grouped('SELECT p.*,s.chapter_number FROM pending_changes p JOIN pending_change_sources s ON s.pending_change_id=p.id WHERE p.target_section IS NULL ORDER BY p.id', 'chapter_number')
-        all_sections = grouped('SELECT * FROM sections ORDER BY ors_section', 'chapter_number')
+        all_sections = grouped('SELECT chapter_number,ors_section,catchline FROM sections ORDER BY ors_section', 'chapter_number')
         chapters = rows('SELECT c.*, s.source_url FROM chapters c JOIN chapter_sources s USING(edition_year,chapter_number) ORDER BY CAST(chapter_number AS INTEGER),chapter_number')
         for chapter in chapters:
             number = chapter['chapter_number']
             sections = all_sections[number]
+            # The roster is citation-sorted. Read its span with the version primary
+            # key so each chapter needs just one query, including on older databases.
+            if sections:
+                chapter_versions = grouped(
+                    'SELECT * FROM section_versions WHERE edition_year=? AND ors_section BETWEEN ? AND ? '
+                    'ORDER BY ors_section,version_ordinal',
+                    'ors_section',
+                    (chapter['edition_year'], sections[0]['ors_section'], sections[-1]['ors_section']),
+                )
             detail = {}
             for section in sections:
                 key = section['ors_section']
-                versions = all_versions[key]
+                versions = chapter_versions[key]
                 ordinal = len(index)
                 index.append([key, number, section['catchline'], versions[0]['status'], len(versions)])
                 words = set(re.findall(r'[a-z0-9]+', ' '.join([key, section['catchline'] or ''] + [v['content_text'] or '' for v in versions]).lower()))

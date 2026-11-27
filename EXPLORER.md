@@ -16,8 +16,8 @@ view searches diagnostic text. Chapter filtering uses the direct ORS target;
 uncodified ADD actions have no assigned ORS chapter and appear under All chapters.
 
 Data is split into chapter documents, individual action documents, and word
-index shards. The initial load contains the section roster and action/review
-metadata; bodies and search shards load on demand. Once exported, the local
+index shards. The initial search loads the catalog and section roster. Chapter text, search
+shards, linked actions, and review records load when their views need them. Once exported, the local
 site can run without internet except when opening an original source PDF.
 The dataset checksum is visible in the footer. Export into a new directory
 for each dataset so obsolete assets are not retained.
