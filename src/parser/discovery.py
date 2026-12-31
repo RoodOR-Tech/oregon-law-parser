@@ -120,7 +120,7 @@ def discover(cache, year, chapters=None, session_limit=None, log=lambda _: None)
         url = urljoin(LAWS_INDEX, law_root[1].rstrip("/") + f"/{year}orlaw{chapter:04d}.pdf")
         data = cache.get(url)
         docs.append({"kind": "session", "source_url": url, "session_year": year,
-                     "sha256": cache.sources[url]["sha256"], "special_session": 0})
+                     "sha256": cache.sources[url]["sha256"], "special_session": 0, "session_law_chapter": chapter})
         log(f"Discovered session chapter {chapter}/{count}")
     return {"schema_version": 1, "edition_year": year, "source_url": ARCHIVE_INDEX if archived else ORS_INDEX,
             "scope": "selected" if chapters or session_limit else "discovered",
@@ -143,9 +143,8 @@ def load_manifest(path):
     return manifest
 
 
-def pin_manifest(manifest, cache):
-    """Validate the run contract and freeze all bytes before parsing."""
-    from .cache import digest
+def validate_manifest(manifest, *, require_chapters=True):
+    """Validate the roster contract without reading any source bytes."""
     if manifest.get('schema_version') != 1:
         raise ValueError('unsupported manifest schema_version')
     year = manifest.get('edition_year')
@@ -154,7 +153,7 @@ def pin_manifest(manifest, cache):
     records = manifest.get('documents')
     if not isinstance(records, list) or not records:
         raise ValueError('manifest requires a nonempty documents list')
-    documents, identities, urls = [], set(), set()
+    documents, identities, session_identities, urls = [], set(), set(), set()
     for record in records:
         if not isinstance(record, dict):
             raise ValueError('manifest document must be an object')
@@ -167,6 +166,8 @@ def pin_manifest(manifest, cache):
         urls.add(url)
         if type(record.get('columns', 2)) is not int or record.get('columns', 2) not in (1, 2):
             raise ValueError('columns must be 1 or 2')
+        if 'special_session' in record and (type(record['special_session']) is not int or record['special_session'] < 0):
+            raise ValueError('special_session must be a nonnegative integer')
         if kind == 'chapter':
             number = record.get('chapter_number')
             if not isinstance(number, str) or not re.fullmatch(r'[1-9]\d{0,2}[A-Z]?', number):
@@ -174,15 +175,31 @@ def pin_manifest(manifest, cache):
             if number in identities:
                 raise ValueError(f'duplicate chapter: {number}')
             identities.add(number)
-        elif type(record.get('session_year', year)) is not int:
-            raise ValueError('session_year must be an integer')
-        if 'special_session' in record and (type(record['special_session']) is not int or record['special_session'] < 0):
-            raise ValueError('special_session must be a nonnegative integer')
-        record['sha256'] = digest(cache.get(url, record.get('sha256')))
+        else:
+            session_year = record.get('session_year', year)
+            if type(session_year) is not int or not 1800 <= session_year <= 2199:
+                raise ValueError('session_year must be an integer publication year')
+            chapter = record.get('session_law_chapter')
+            if chapter is not None and (type(chapter) is not int or chapter < 1):
+                raise ValueError('session_law_chapter must be a positive integer')
+            if chapter is not None and 'special_session' in record:
+                key = (session_year, record['special_session'], chapter)
+                if key in session_identities:
+                    raise ValueError(f'duplicate expected session-law identity: {key}')
+                session_identities.add(key)
         documents.append(record)
-    if not identities:
+    if require_chapters and not identities:
         raise ValueError('manifest contains no ORS chapters')
     expected = manifest.get('expected_archive_count')
     if manifest.get('scope') == 'discovered' and expected is not None and len(identities) != expected:
         raise ValueError(f'archive roster count mismatch: found {len(identities)}, published {expected}')
     return dict(manifest, documents=sorted(documents, key=lambda r: (r['kind'], r['source_url'])))
+
+ 
+def pin_manifest(manifest, cache):
+    """Validate and freeze all bytes before parsing."""
+    from .cache import digest
+    result = validate_manifest(manifest)
+    for record in result['documents']:
+        record['sha256'] = digest(cache.get(record['source_url'], record.get('sha256')))
+    return result

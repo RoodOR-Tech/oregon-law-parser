@@ -32,6 +32,8 @@ jobs:
         run: python -m parser.cli run --year 2023 --manifest dist/ors_data.manifest.json --output dist/replay.db --offline --quiet
       - name: Require byte-identical SQLite replay
         run: python -c "from pathlib import Path; assert Path('dist/ors_data.db').read_bytes() == Path('dist/replay.db').read_bytes()"
+      - name: Validate synthetic roster using the same document parser
+        run: python -m parser.cli validate --manifest tests/fixtures/manifest.json --output dist/validation --offline --quiet
       - run: python -m build
       - name: Test installed wheel outside the repository
         run: python tools/smoke_installed_wheel.py --wheel dist/oregon_law_parser-0.4.0-py3-none-any.whl --manifest tests/fixtures/manifest.json

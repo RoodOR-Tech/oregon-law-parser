@@ -4,7 +4,7 @@ import re
 from .cache import digest
 
 ORS = r"\d{1,3}[A-Z]?\.\d{3,4}(?!\d)"
-CLAUSE = re.compile(r"(?m)^\s*SECTION\s+(\d+[a-zA-Z]?)\s*\.\s*")
+CLAUSE = re.compile(r"(?mi)^\s*SECTION\s+(\d+[a-zA-Z]?)\s*\.\s*")
 LEXEME = re.compile(r"\w+(?:['’]\w+)*|[^\w\s]", re.UNICODE)
 
 
@@ -43,7 +43,7 @@ def token_stream(doc):
     return tokens
 
 
-def parse_session(doc, source_url, expected_year=None, special_session=None):
+def parse_session(doc, source_url, expected_year=None, special_session=None, expected_chapter=None):
     text = doc.text
     bill = re.search(r"\b(HB|SB)\s+(\d+)\b|\bBallot\s+Measure\s+(?:No\.\s*)?(\d+)\b", text, re.I)
     # The title/body can cite earlier Oregon Laws at a wrapped line start.
@@ -73,9 +73,16 @@ def parse_session(doc, source_url, expected_year=None, special_session=None):
     if len(printed_sessions) > 1 or (printed_sessions and special_session is not None and special_session not in printed_sessions):
         raise ValueError('conflicting special-session identity')
     special_session = next(iter(printed_sessions)) if printed_sessions else (special_session or 0)
-    chapter = re.search(r"\b(?:CHAPTER|Chap\.)\s+(\d+)\b", text, re.I)
-    if chapter is None or bill is None:
-        raise ValueError(f"missing session chapter or bill identity: {source_url}")
+    # Chapter identity must come from the masthead, not a reference in the
+    # legislative title or body. Accept a separate printed CHAPTER line before
+    # the bill and chapter numbers on a recognized Oregon Laws masthead.
+    chapter_numbers = {int(m[1]) for m in re.finditer(
+        r"\b(?:CHAPTER|Chap\.)\s+(\d+)\b", masthead, re.I)}
+    if len(chapter_numbers) != 1 or bill is None:
+        raise ValueError(f"ambiguous/missing session chapter or bill identity: {source_url}")
+    chapter = chapter_numbers.pop()
+    if expected_chapter is not None and chapter != expected_chapter:
+        raise ValueError(f"session chapter mismatch: printed {chapter} != expected {expected_chapter}: {source_url}")
     bill_number = f"{bill[1].upper()} {bill[2]}" if bill[1] else f"Ballot Measure {bill[3]}"
     clauses = list(CLAUSE.finditer(text))
     if not clauses:
@@ -123,37 +130,39 @@ def parse_session(doc, source_url, expected_year=None, special_session=None):
             content = content.slice(numbered.start(1), numbered.end(1))
             prefix = re.sub(r'\s+', ' ', content.text).strip()
         action, targets, body_start = None, [], 0
-        amend = re.match(rf"ORS\s+({ORS})(?:,.*?)?\s+is\s+amended\s+to\s+read\s*:", prefix)
-        repeal = re.match(r"(?:Repeals\.\s*)?ORS\s+(.+?)\s+(?:is|are)\s+repealed\b", prefix)
+        amend = re.match(rf"ORS\s+({ORS})(?:,.*?)?\s+is\s+amended\s+to\s+read\s*:", prefix, re.I)
+        repeal = re.match(r"(?:Repeals\.\s*)?ORS\s+(.+?)\s+(?:is|are)\s+repealed\b", prefix, re.I)
         if amend:
-            action, targets = "AMEND", [amend[1]]
-            marker = re.search(r"amended\s+to\s+read\s*:", content.text)
+            action, targets = "AMEND", [amend[1].upper()]
+            marker = re.search(r"amended\s+to\s+read\s*:", content.text, re.I)
             body_start = marker.end()
         elif repeal:
             target_text = repeal[1]
             # Do not expand ranges by inventing non-existent ORS section numbers.
-            if re.search(r"\bto\b", target_text):
+            if re.search(r"\bto\b", target_text, re.I):
                 diagnostics.append({"clause": clause[1], "reason": "repeal range requires an edition roster", "text": prefix})
                 continue
             # Accept a list of ORS identifiers only; subordinate act citations
             # and their incidental ORS references need separate review.
-            remainder = re.sub(ORS, '', target_text)
-            if re.sub(r'\b(?:and|ORS)\b|[,\s]', '', remainder):
+            remainder = re.sub(ORS, '', target_text, flags=re.I)
+            if re.sub(r'\b(?:and|ORS)\b|[,\s]', '', remainder, flags=re.I):
                 diagnostics.append({'clause': clause[1], 'reason': 'mixed repeal targets require review', 'text': prefix})
                 continue
-            action, targets = "REPEAL", re.findall(ORS, target_text)
-        elif re.search(r"\b(?:is|are)\s+added\s+to\s+and\s+made\s+a\s+part\s+of\b", prefix):
+            action, targets = "REPEAL", [t.upper() for t in re.findall(ORS, target_text, re.I)]
+        elif re.search(r"\b(?:is|are)\s+added\s+to\s+and\s+made\s+a\s+part\s+of\b", prefix, re.I):
             # The provision's future ORS number is often assigned editorially.
             # The receiving series is not the new section's identifier.
             action, targets = "ADD", [None]
-        elif re.match(rf"ORS\s+({ORS})\s+is\s+(?:created|added|enacted)\b", prefix):
-            action, targets = "ADD", [re.match(rf"ORS\s+({ORS})", prefix)[1]]
-        elif re.search(r"\b(?:amended to read|repealed)\b", prefix[:1000]):
+        elif re.match(rf"ORS\s+({ORS})\s+is\s+(?:created|added|enacted)\b", prefix, re.I):
+            action, targets = "ADD", [re.match(rf"ORS\s+({ORS})", prefix, re.I)[1].upper()]
+        elif re.search(r"\b(?:amended|repealed|renumbered|amended to read|added to and made a part of)\b", prefix, re.I):
+            # A miss is evidence, not proof that no legal action occurred.
+            # Conservatively classify unmatched change language for review.
             diagnostics.append({"clause": clause[1], "reason": "non-ORS or unsupported operative target", "text": prefix})
         if action:
             diff = content.slice(body_start)
             if action == "ADD" and targets == [None]:
-                subject = re.split(r'\s+(?:is|are)\s+added\s+to\s+and\s+made\s+a\s+part\s+of\b', prefix, maxsplit=1)[0]
+                subject = re.split(r'\s+(?:is|are)\s+added\s+to\s+and\s+made\s+a\s+part\s+of\b', prefix, maxsplit=1, flags=re.I)[0]
                 membership = re.search(r'(?:^|\band\s+)Sections?\s+(\d+[A-Za-z]?(?:(?:\s*,\s*(?:and\s+)?|\s+and\s+|\s+to\s+)\d+[A-Za-z]?)*)'
                     r'(?:\s+of\s+this\s+\d{4}\s+Act)?(?=\s+and\s+ORS\b|\s*$)', subject, re.I)
                 if re.search(r'\bORS\b', subject):
@@ -180,11 +189,11 @@ def parse_session(doc, source_url, expected_year=None, special_session=None):
                         added_tokens = token_stream(added_body)
                         for token in added_tokens:
                             token["operation"] = "ADD"
-                        identity = f"{year}:{special_session}:{chapter[1]}:{added_number}:ADD:uncodified"
+                        identity = f"{year}:{special_session}:{chapter}:{added_number}:ADD:uncodified"
                         actions.append({"id": digest(identity.encode()), "bill_number": bill_number,
                             "session_year": year, "affected_ors_section": None, "action_type": "ADD",
                             "raw_diff_text": added_body.text, "tokens": added_tokens,
-                            "session_law_chapter": int(chapter[1]), "session_law_section": added_number,
+                            "session_law_chapter": chapter, "session_law_section": added_number,
                             "special_session": special_session, "source_url": source_url,
                             "token_text": added_body.text})
                     continue
@@ -204,14 +213,15 @@ def parse_session(doc, source_url, expected_year=None, special_session=None):
                 for token in tokens:
                     token["operation"] = "ADD"
             for target in targets:
-                identity = f"{year}:{special_session}:{chapter[1]}:{clause[1]}:{action}:{target or 'uncodified'}"
+                identity = f"{year}:{special_session}:{chapter}:{clause[1]}:{action}:{target or 'uncodified'}"
                 actions.append({"id": digest(identity.encode()), "bill_number": bill_number,
                                 "session_year": year, "affected_ors_section": target,
                                 "action_type": action, "raw_diff_text": diff.text,
-                                "tokens": tokens, "session_law_chapter": int(chapter[1]),
+                                "tokens": tokens, "session_law_chapter": chapter,
                                 "session_law_section": clause[1], "special_session": special_session,
                                 "source_url": source_url,
                                 "condition_text": condition_text, "operative_text": operative_text,
                                 "token_text": diff.text})
     return {"actions": actions, "diagnostics": diagnostics, "session_year": year,
-            "bill_number": bill_number, "session_law_chapter": int(chapter[1])}
+            "bill_number": bill_number, "session_law_chapter": chapter, "special_session": special_session,
+            "clause_count": len(clauses)}

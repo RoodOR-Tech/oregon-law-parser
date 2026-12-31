@@ -40,11 +40,12 @@ def normalize(items):
                     continue
             chars.append(c)
             styles.append((bold, underline))
-    # Join only line-end hyphenation, keeping visible compound hyphens elsewhere.
+    # Preserve visible hyphens: their lexical meaning cannot be distinguished
+    # reliably from typesetting. Join the line break, not the hyphen.
     text = "".join(chars)
     remove = set()
     for m in re.finditer(r"(?<=[A-Za-z])-\n(?=[a-z])", text):
-        remove.update(range(m.start(), m.end()))
+        remove.add(m.end() - 1)
     return Document("".join(c for i, c in enumerate(chars) if i not in remove),
                     [s for i, s in enumerate(styles) if i not in remove])
 

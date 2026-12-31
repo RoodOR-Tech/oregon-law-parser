@@ -1,0 +1,130 @@
+"""Offline regression coverage for parser fidelity and resumable batch validation."""
+import json
+import sqlite3
+import tempfile
+import unittest
+from pathlib import Path
+from unittest.mock import patch
+
+from parser.amendments import parse_session
+from parser.cache import Cache
+from parser.cli import main
+from parser.discovery import load_manifest
+from parser.extract import html_document
+from parser.pipeline import build
+from parser.validation import gold_manifests, plans_for_years, validate_batch, validate_many
+
+ROOT = Path(__file__).resolve().parents[1]
+
+
+class BatchValidationTests(unittest.TestCase):
+    def setUp(self):
+        self.temp = tempfile.TemporaryDirectory()
+        self.addCleanup(self.temp.cleanup)
+        self.root = Path(self.temp.name)
+        self.cache = Cache(self.root / "cache")
+
+    def law(self, name, chapter=12, instruction="This Act takes effect on passage.", **record):
+        source = self.root / name
+        source.write_text(f"<p>OREGON LAWS 2023 Chap. {chapter}</p><p>HB 2001</p>"
+                          f"<p>SECTION 1. {instruction}</p>", encoding="utf-8")
+        return dict(kind="session", source_url=source.as_uri(), session_year=2023, **record)
+
+    def manifest(self, *records):
+        return dict(schema_version=1, edition_year=2023, scope="selected", documents=list(records))
+
+    def test_case_variation_and_unrecognized_instruction(self):
+        body = "<p>OREGON LAWS 2023 Chap. 12</p><p>HB 2001</p><p>SECTION 1. "
+        parsed = parse_session(html_document(body + "ORS 161.005 is AMENDED TO READ:</p><p>161.005. Text.</p>"), "fixture", 2023)
+        self.assertEqual([a["affected_ors_section"] for a in parsed["actions"]], ["161.005"])
+        parsed = parse_session(html_document(body + "ORS 161.005 is amended.</p>"), "fixture", 2023)
+        self.assertEqual(parsed["actions"], [])
+        self.assertEqual(len(parsed["diagnostics"]), 1)
+
+    def test_chapter_identity_mismatch_and_duplicate_zero_action_laws(self):
+        a = self.law("law1.html", session_law_chapter=1)
+        b = self.law("law2.html")
+        report = validate_batch(self.manifest(a, b), self.cache, self.root / "validate")
+        self.assertEqual(report["statuses"], {"parse_failed": 1, "parsed": 1})
+        self.assertFalse(report["operational_gate_passed"])
+        a.pop("session_law_chapter")
+        report = validate_batch(self.manifest(a, b), self.cache, self.root / "duplicates")
+        self.assertEqual(len(report["duplicate_identities"]), 1)
+        self.assertFalse(report["operational_gate_passed"])
+
+    def test_visible_hyphen_preserved(self):
+        self.assertIn("cost-effective", html_document("<p>cost-<br>effective</p>").text)
+
+    def test_zero_actions_get_session_law_record(self):
+        manifest = load_manifest(ROOT / "tests/fixtures/manifest.json")
+        manifest["documents"][1] = self.law("law.html", session_law_chapter=12)
+        path = self.root / "db.sqlite"
+        report = build(manifest, self.cache, path)
+        self.assertEqual(report["row_counts"]["session_laws"], 1)
+        with sqlite3.connect(path) as db:
+            self.assertEqual(db.execute("SELECT session_year,session_law_chapter,action_count FROM session_laws").fetchall(), [(2023, 12, 0)])
+        manifest["documents"].append(self.law("duplicate.html"))
+        with self.assertRaisesRegex(ValueError, "duplicate printed session-law"):
+            build(manifest, self.cache, path)
+
+    def test_resume_failure_isolation_and_code_invalidation(self):
+        good = self.law("good.html", 12, session_law_chapter=12)
+        missing = dict(kind="session", session_year=2023, session_law_chapter=13,
+                       source_url=(self.root/"missing.html").as_uri())
+        malformed = self.law("wrong.html", 14, session_law_chapter=15)
+        manifest = self.manifest(good, missing, malformed)
+        out = self.root / "validate"
+        report = validate_batch(manifest, self.cache, out, fingerprint="first")
+        self.assertEqual(report["statuses"], {"parsed": 1, "acquisition_failed": 1, "parse_failed": 1})
+        self.assertEqual(report["parsed_documents"], 1)
+        self.law("missing.html", 13)
+        with patch("parser.validation.summarize_document", wraps=__import__("parser.validation", fromlist=["summarize_document"]).summarize_document) as parse:
+            report = validate_batch(manifest, self.cache, out, fingerprint="first")
+            self.assertEqual(parse.call_count, 2)  # newly acquired + retry of failure
+        self.assertEqual(report["statuses"], {"parsed": 2, "parse_failed": 1})
+        with patch("parser.validation.summarize_document", wraps=__import__("parser.validation", fromlist=["summarize_document"]).summarize_document) as parse:
+            validate_batch(manifest, self.cache, out, fingerprint="new-code")
+            self.assertEqual(parse.call_count, 3)
+
+    def test_export_failure_preserves_published_database(self):
+        output = self.root / "db.sqlite"
+        output.write_bytes(b"previous")
+        output.with_suffix(".manifest.json").write_bytes(b"previous manifest")
+        output.with_suffix(".report.json").write_bytes(b"previous report")
+        with patch.dict("sys.modules", {"duckdb": object()}), patch("parser.cli.export_parquet", side_effect=OSError("export failed")):
+            code = main(["run", "--year", "2023", "--manifest", str(ROOT / "tests/fixtures/manifest.json"),
+                         "--output", str(output), "--cache", str(self.cache.root),
+                         "--parquet-dir", str(self.root / "parquet"), "--quiet"])
+        self.assertEqual(code, 1)
+        self.assertEqual(output.read_bytes(), b"previous")
+        self.assertEqual(output.with_suffix(".manifest.json").read_bytes(), b"previous manifest")
+        self.assertEqual(output.with_suffix(".report.json").read_bytes(), b"previous report")
+
+    def test_expected_action_mismatch_blocks_review_gate(self):
+        record = self.law("gold.html", session_law_chapter=12,
+                          expectation={"amended": ["161.005"], "repealed": [], "bill_number": "HB 2001"})
+        report = validate_batch(self.manifest(record), self.cache, self.root / "gold")
+        self.assertTrue(report["operational_gate_passed"])
+        self.assertFalse(report["review_gate_passed"])
+        self.assertEqual(report["statuses"], {"expectation_mismatch": 1})
+
+    def test_legacy_plan_rosters_and_two_real_reviewed_laws(self):
+        plans = plans_for_years(ROOT / "operations", 2016, 2025)
+        self.assertEqual(len(plans), 10)
+        self.assertGreater(sum(len(p["documents"]) for p in plans), 3000)
+        gold = gold_manifests(ROOT / "gold/manifest.json")
+        bundled = [r for m in gold for r in m["documents"]
+                   if r["source_url"].startswith("file:") and r["session_year"] == 2022]
+        self.assertEqual(len(bundled), 2)
+        manifest = dict(schema_version=1, edition_year=2022, scope="reviewed-direct-action-subset",
+                        documents=bundled)
+        report = validate_many([manifest], self.cache, self.root / "gold")
+        self.assertTrue(report["operational_gate_passed"])
+        self.assertEqual(report["parsed_documents"], 2)
+        batch = json.loads(Path(report["batches"][0]["report"]).read_text())
+        self.assertFalse(any(r.get("mismatches") for r in batch["documents"]))
+        self.assertFalse(report["certification_claim"])
+
+
+if __name__ == "__main__":
+    unittest.main()
