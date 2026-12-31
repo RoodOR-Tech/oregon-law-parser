@@ -5,6 +5,8 @@ from collections import Counter
 import json
 from pathlib import Path
 
+from reconcile_portable_controls import reconcile, markdown as controls_markdown
+
 STATUSES = ("parsed", "review_required", "expectation_mismatch", "parse_failed", "acquisition_failed")
 PARSED = {"parsed", "review_required", "expectation_mismatch"}
 
@@ -118,6 +120,8 @@ def main():
     parser.add_argument("--plans", default="operations")
     parser.add_argument("--years", required=True, help="JSON array of expected session years")
     parser.add_argument("--output", required=True)
+    parser.add_argument("--control-manifest", action="append", default=[],
+                        help="independently reviewed, source-pinned manifest; repeat for additional controls")
     args = parser.parse_args()
     years = json.loads(args.years)
     if (not isinstance(years, list) or not years or any(type(y) is not int for y in years)
@@ -133,10 +137,29 @@ def main():
     report = summarize(args.artifacts, expected)
     output = Path(args.output)
     output.mkdir(parents=True, exist_ok=True)
+    summary = markdown(report)
+    controls_ok = True
+    if args.control_manifest:
+        try:
+            controls = reconcile(args.artifacts, report, args.control_manifest)
+        except (OSError, KeyError, TypeError, ValueError) as error:
+            # Preserve the valid operational summary even if the independent
+            # comparison cannot be run. Never imply that absent controls pass.
+            controls = dict(schema_version=1, statuses={}, controls=0, in_scope=0,
+                            compared=0, errors=[str(error)], rows=[],
+                            controls_gate_passed=False, certification_claim=False)
+        (output / "control-reconciliation.json").write_text(
+            json.dumps(controls, indent=2, ensure_ascii=False), encoding="utf-8")
+        summary += "\n" + controls_markdown(controls)
+        controls_ok = controls["controls_gate_passed"]
+        report["controls_gate_passed"] = controls_ok
+        report["controls_report"] = "control-reconciliation.json"
+    else:
+        report["controls_gate_passed"] = None
     (output / "campaign-report.json").write_text(json.dumps(report, indent=2, ensure_ascii=False), encoding="utf-8")
-    (output / "campaign-summary.md").write_text(markdown(report), encoding="utf-8")
-    print(markdown(report), end="")
-    return 0 if report["review_gate_passed"] else 1
+    (output / "campaign-summary.md").write_text(summary, encoding="utf-8")
+    print(summary, end="")
+    return 0 if report["review_gate_passed"] and controls_ok else 1
 
 
 if __name__ == "__main__":

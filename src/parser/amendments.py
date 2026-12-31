@@ -166,7 +166,7 @@ def documented_deleted_sections(clause_bodies):
     """Recognize only explicit, bounded publication notes for deleted sections.
 
     A missing number is not normally evidence of deletion. The printed
-    "was deleted by amendment" note must close the preceding operative
+    "was deleted" (optionally "by amendment") note must close the preceding operative
     body, identify an absent section between its two enclosing headings,
     and say that subsequent sections were not renumbered. Return the
     evidence and a virtual roster for checking references, never ADD rows.
@@ -178,7 +178,7 @@ def documented_deleted_sections(clause_bodies):
         if i + 1 == len(numbers):
             continue
         note = re.search(
-            r"(?m)^\s*(NOTE:\s+Section\s+(\d+[A-Za-z]?)\s+was\s+deleted\s+by\s+amendment\.\s+"
+            r"(?m)^\s*(NOTE:\s+Section\s+(\d+[A-Za-z]?)\s+was\s+deleted(?:\s+by\s+amendment)?\.\s+"
             r"Subsequent\s+sections\s+were\s+not\s+renumbered\.)"
             r"(?:\s+\([A-Z][A-Za-z’' &/-]+\))?\s*\Z",
             clause_bodies[number].text)

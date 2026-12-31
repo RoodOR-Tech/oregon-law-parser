@@ -62,6 +62,21 @@ hash matches; other sources must be acquired. Effective dates, full replacement
 text, typography, and all metadata are **not** certified by this comparison.
 Never change reviewed expectations to accommodate parser behavior.
 
+The ten-year campaign also checks its completed batch artifacts against the
+frozen gold and unseen corpora. The workflow rebuilds the unseen manifest from
+the original selection, reviewed records and source-hash registry. The aggregate
+`control-reconciliation.json` lists exact bill and unique direct ORS target-set
+matches, missing/unexpected targets, source mismatches and out-of-scope controls
+separately. It checks regular sessions only; older manifests identify special
+sessions in their IDs, so those are excluded rather than compared against
+regular-session chapters of the same number. Differently cased source filenames
+are accepted only with an identical pinned digest. A missing, ambiguous,
+unparsed, or differently hashed in-scope control cannot pass the control gate.
+A control gate with zero in-scope controls is not a pass. No source is
+reacquired during reconciliation. The control gate is independent of both the
+operational and unresolved-review gates and does not certify ADD actions,
+effective dates, replacement text, or unreviewed documents.
+
 ## Resume and review
 
 Run the same command again with the same output and cache paths. Per-document

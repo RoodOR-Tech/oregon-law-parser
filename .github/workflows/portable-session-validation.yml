@@ -171,13 +171,22 @@ jobs:
         with:
           pattern: portable-validation-*
           path: campaign-input
+      - name: Rebuild frozen unseen control manifest
+        run: |
+          python tools/build_unseen_validation_manifest.py \
+            --selection validation/pending/unseen-25-candidates.json \
+            --hashes validation/reviews/unseen-25-source-hashes.json \
+            --reviews validation/reviews/batch*-expectations.json \
+            --quality-targets-from gold/manifest.json \
+            --output unseen-portable-controls.json
       - name: Summarize all planned sessions and unresolved documents
         if: always()
         env:
           EXPECTED_YEARS: ${{ needs.roster.outputs.years }}
         run: |
           status=0
-          python tools/summarize_portable_campaign.py --artifacts campaign-input --years "$EXPECTED_YEARS" --output campaign-output || status=$?
+          python tools/summarize_portable_campaign.py --artifacts campaign-input --years "$EXPECTED_YEARS" --output campaign-output \
+            --control-manifest gold/manifest.json --control-manifest unseen-portable-controls.json || status=$?
           if [[ -f campaign-output/campaign-summary.md ]]; then
             cat campaign-output/campaign-summary.md >> "$GITHUB_STEP_SUMMARY"
           fi

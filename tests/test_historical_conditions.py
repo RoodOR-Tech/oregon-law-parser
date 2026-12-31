@@ -142,6 +142,36 @@ class HistoricalConditionsTests(unittest.TestCase):
         self.assertTrue(((set(str(n) for n in range(1,44)) - {"16"}) | {"19a", "26a"}) <= adds)
         self.assertNotIn("16", adds)
 
+    def test_deletion_note_without_amendment_qualifier(self):
+        result = self.fixture(2025, 268, "ad2bab8caefe686b66a55238e80ea60d5d0c9a3337b3f321caa3bbb535a2ee30")
+        self.assertEqual(result["bill_number"], "HB 2460")
+        self.assertEqual(result["clause_count"], 77)
+        self.assertEqual(len(result["actions"]), 75)
+        self.assertEqual({a["session_law_section"] for a in result["actions"]
+                          if a["action_type"] == "ADD"},
+                         set("30c 37 37a 37b 38 39 39a 40 40a 41 41a 42 42a 43 43a 44 44a 45 46 47 49 50 51".split()))
+        note = next(d for d in result["diagnostics"] if d["reason"] == "documented deleted act section")
+        self.assertEqual(note["deleted_section"], "48")
+        self.assertEqual(note["clause"], "36")
+        self.assertEqual(next(a["affected_ors_section"] for a in result["actions"]
+                              if a["session_law_section"] == "54"), "221.343")
+        for a in result["actions"]:
+            self.check_tokens(a)
+
+    def test_missing_section_requires_bounded_explicit_deletion_note(self):
+        prefix = ("<p>OREGON LAWS 2025 Chap. 12</p><p>HB 2001</p>"
+                  "<p>SECTION 1. Sections 2 to 4 of this 2025 Act are added to and made a part of ORS chapter 221.</p>"
+                  "<p>SECTION 2. Text.</p>")
+        tail = "<p>SECTION 4. Text.</p>"
+        for note in ("", "NOTE: Section 3 was deleted.",
+                     "NOTE: Section 5 was deleted. Subsequent sections were not renumbered."):
+            with self.subTest(note=note):
+                with self.assertRaisesRegex(ValueError, "missing"):
+                    parse_session(html_document(prefix + "<p>" + note + "</p>" + tail), "fixture", 2025)
+        result = parse_session(html_document(prefix + "<p>NOTE: Section 3 was deleted. Subsequent sections were not renumbered.</p>" + tail),
+                               "fixture", 2025)
+        self.assertEqual([a["session_law_section"] for a in result["actions"]], ["2", "4"])
+
     def test_act_repeal_before_direct_ors_instruction(self):
         for instruction, targets, action in (
             ("Section 6, chapter 36, Oregon Laws 2018, and ORS 127.534 are repealed.",
