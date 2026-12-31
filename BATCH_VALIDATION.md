@@ -77,6 +77,31 @@ reacquired during reconciliation. The control gate is independent of both the
 operational and unresolved-review gates and does not certify ADD actions,
 effective dates, replacement text, or unreviewed documents.
 
+## Independent annual amendment/repeal tables
+
+The annual Oregon Laws A/R tables provide a second, independent index of
+ORS target, change type, session-law chapter, and session-law section.
+The report now retains every direct amendment/repeal reference in
+`summary.direct_action_references`, including multiple amendments of the
+same ORS within the same act. The older `amended` and `repealed` sets remain
+for the frozen controls; unique sets alone cannot detect missing repeated
+amendments.
+
+Stage the original reference PDFs separately:
+
+```sh
+python tools/stage_portable_ar_sources.py --from-year 2016 --to-year 2025 --output ar-sources
+```
+
+The dedicated staging workflow uses only the official Oregon Legislature
+publication URL pattern and preserves the exact downloaded bytes, digest,
+printed-identity check, page count, and refusal/failure status per year.
+Missing or ambiguous annual tables are not interpreted as zero references.
+The staged sources are **not normalized or independently reviewed yet**;
+no new expectations or certification claims are generated from acquisition
+alone. Future reconciliation must preserve repeated section references,
+ranges, conditional/overturned-veto provisions, and separate ADD evidence.
+
 ## Resume and review
 
 Run the same command again with the same output and cache paths. Per-document

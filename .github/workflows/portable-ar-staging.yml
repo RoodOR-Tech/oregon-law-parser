@@ -1,0 +1,38 @@
+name: Stage independent Oregon Laws reference tables
+
+on:
+  pull_request:
+    branches: [master]
+    paths:
+      - '.github/workflows/portable-ar-staging.yml'
+      - 'tools/stage_portable_ar_sources.py'
+      - 'tools/test_stage_portable_ar_sources.py'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  stage:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+          cache: pip
+      - run: python -m pip install -e .
+      - name: Test independent source inventory
+        run: python -m unittest discover -s tools -p test_stage_portable_ar_sources.py -v
+      - name: Acquire ten annual public reference tables
+        run: |
+          python tools/stage_portable_ar_sources.py --from-year 2016 --to-year 2025 --output ar-sources
+      - name: Preserve acquired bytes and source identity report
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: independent-ar-sources-2016-2025
+          path: ar-sources/
+          retention-days: 90
+          if-no-files-found: warn

@@ -14,7 +14,7 @@ from parser.cli import main
 from parser.discovery import load_manifest
 from parser.extract import html_document, pdf_document
 from parser.pipeline import build
-from parser.validation import gold_manifests, plans_for_years, validate_batch, validate_many
+from parser.validation import gold_manifests, plans_for_years, summarize_document, validate_batch, validate_many
 
 ROOT = Path(__file__).resolve().parents[1]
 
@@ -42,6 +42,19 @@ class BatchValidationTests(unittest.TestCase):
         parsed = parse_session(html_document(body + "ORS 161.005 is amended.</p>"), "fixture", 2023)
         self.assertEqual(parsed["actions"], [])
         self.assertEqual(len(parsed["diagnostics"]), 1)
+
+    def test_direct_reference_inventory_retains_repeated_ors_amendments(self):
+        record = dict(kind="session", source_url="file:///fixture.html", session_year=2023)
+        data = ("<p>OREGON LAWS 2023 Chap. 12</p><p>HB 2001</p>"
+                "<p>SECTION 1. ORS 161.005 is amended to read:</p><p>161.005. First.</p>"
+                "<p>SECTION 2. ORS 161.005, as amended by section 1 of this 2023 Act, is amended to read:</p>"
+                "<p>161.005. Second.</p><p>SECTION 3. ORS 161.010 is repealed.</p>").encode()
+        summary = summarize_document(record, data, 2023, self.root / "extracted")
+        self.assertEqual(summary["amended"], ["161.005"])
+        self.assertEqual(summary["repealed"], ["161.010"])
+        self.assertEqual([(a["session_law_section"], a["action_type"], a["affected_ors_section"])
+                          for a in summary["direct_action_references"]],
+                         [("1", "AMEND", "161.005"), ("2", "AMEND", "161.005"), ("3", "REPEAL", "161.010")])
 
     def test_chapter_identity_mismatch_and_duplicate_zero_action_laws(self):
         a = self.law("law1.html", session_law_chapter=1)

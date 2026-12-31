@@ -120,6 +120,14 @@ def summarize_document(record, data, year, cache_dir):
                 action_count=len(actions),
                 amended=sorted({a["affected_ors_section"] for a in actions if a["action_type"] == "AMEND"}),
                 repealed=sorted({a["affected_ors_section"] for a in actions if a["action_type"] == "REPEAL"}),
+                # The deduplicated sets above support legacy reviewed
+                # controls, but cannot detect missed repeated amendments.
+                # Retain every operative direct reference for A/R-table
+                # comparison at the Oregon Laws chapter-and-section level.
+                direct_action_references=[
+                    dict(session_law_section=a["session_law_section"], action_type=a["action_type"],
+                         affected_ors_section=a["affected_ors_section"], condition_text=a.get("condition_text"))
+                    for a in actions if a["action_type"] in ("AMEND", "REPEAL")],
                 added=sum(a["action_type"] == "ADD" for a in actions),
                 diagnostics=[dict(d, **classify(d)) for d in parsed["diagnostics"]])
 
