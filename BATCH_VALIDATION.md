@@ -100,6 +100,7 @@ files are replaced. Individual file replacement is atomic; multiple output
 paths cannot be replaced as a single filesystem transaction. The report pins
 the database SHA-256 to detect mismatched publication. Prefer publishing to
 a fresh per-run directory and promoting that directory only after independent
-validation. The parser preserves visible line-end hyphens rather than guessing
-whether a hyphen is lexical or typesetting; true typesetting hyphens remain
+validation. The parser preserves visible line-end hyphens rather than guessing word spelling,
+except for a narrow list of controlled legislative keywords (such as a
+line-wrapped “re-pealed”). Other discretionary typesetting hyphens remain
 an unresolved fidelity issue.

@@ -40,12 +40,18 @@ def normalize(items):
                     continue
             chars.append(c)
             styles.append((bold, underline))
-    # Preserve visible hyphens: their lexical meaning cannot be distinguished
-    # reliably from typesetting. Join the line break, not the hyphen.
+    # Preserve visible compound hyphens unless the line break splits a
+    # controlled legislative keyword. Do not guess at arbitrary word spelling.
+    # For example, the official former-provision PDF contains "re-\npealed";
+    # treating that as an ordinary hyphen hides its repealed status.
     text = "".join(chars)
     remove = set()
-    for m in re.finditer(r"(?<=[A-Za-z])-\n(?=[a-z])", text):
-        remove.add(m.end() - 1)
+    keywords = {"repealed", "amended", "renumbered", "amendment", "amendments"}
+    for m in re.finditer(r"([A-Za-z]+)-\n([a-z]+)", text):
+        hyphen = m.end(1)
+        remove.add(hyphen + 1)
+        if (m[1] + m[2]).lower() in keywords:
+            remove.add(hyphen)
     return Document("".join(c for i, c in enumerate(chars) if i not in remove),
                     [s for i, s in enumerate(styles) if i not in remove])
 

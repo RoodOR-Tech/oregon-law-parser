@@ -54,6 +54,7 @@ class BatchValidationTests(unittest.TestCase):
 
     def test_visible_hyphen_preserved(self):
         self.assertIn("cost-effective", html_document("<p>cost-<br>effective</p>").text)
+        self.assertIn("repealed", html_document("<p>re-<br>pealed</p>").text)
 
     def test_zero_actions_get_session_law_record(self):
         manifest = load_manifest(ROOT / "tests/fixtures/manifest.json")
