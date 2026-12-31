@@ -18,6 +18,10 @@ on:
         default: '2016'
         type: string
 
+concurrency:
+  group: portable-session-${{ github.event_name }}-${{ github.ref }}-${{ inputs.from_year }}-${{ inputs.to_year }}
+  cancel-in-progress: true
+
 permissions:
   contents: read
 
@@ -31,7 +35,7 @@ jobs:
       - id: years
         env:
           FIRST_YEAR: ${{ github.event_name == 'pull_request' && '2016' || inputs.from_year }}
-          LAST_YEAR: ${{ github.event_name == 'pull_request' && '2016' || inputs.to_year }}
+          LAST_YEAR: ${{ github.event_name == 'pull_request' && '2018' || inputs.to_year }}
         run: |
           python - <<'PY' >> "$GITHUB_OUTPUT"
           import json, os

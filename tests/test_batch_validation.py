@@ -1,4 +1,5 @@
 """Offline regression coverage for parser fidelity and resumable batch validation."""
+import hashlib
 import json
 from contextlib import closing
 import sqlite3
@@ -11,7 +12,7 @@ from parser.amendments import parse_session
 from parser.cache import Cache
 from parser.cli import main
 from parser.discovery import load_manifest
-from parser.extract import html_document
+from parser.extract import html_document, pdf_document
 from parser.pipeline import build
 from parser.validation import gold_manifests, plans_for_years, validate_batch, validate_many
 
@@ -65,6 +66,42 @@ class BatchValidationTests(unittest.TestCase):
         self.assertEqual([a["affected_ors_section"] for a in result["actions"] if a["action_type"] == "REPEAL"],
                          ["87.059", "701.144"])
         self.assertEqual(result["diagnostics"][0]["reason"], "mixed repeal includes session-law provisions")
+
+    def test_ratified_compact_real_source_preserves_outer_actions(self):
+        # Public Oregon Laws 2016 ch. 13 (SB 1504), retrieved during
+        # historical validation; do not silently replace its source bytes.
+        pdf = (ROOT / "fixtures/2016orlaw0013.pdf").read_bytes()
+        self.assertEqual(hashlib.sha256(pdf).hexdigest(),
+                         "09b288205f5308a26830582b755e6e4cf702aa06c2f1b1002b012f1d0218a7bd")
+        result = parse_session(pdf_document(pdf), "fixture", 2016, expected_chapter=13)
+        self.assertEqual(result["bill_number"], "SB 1504")
+        self.assertEqual(result["clause_count"], 10)
+        self.assertEqual([(a["session_law_section"], a["action_type"], a["affected_ors_section"])
+                          for a in result["actions"]],
+                         [("3", "AMEND", "676.177"), ("4", "AMEND", "688.020"),
+                          ("5", "AMEND", "688.110"), ("6", "AMEND", "688.160"),
+                          ("7", "AMEND", "688.201"), ("8", "AMEND", "688.201")])
+        diagnostic, = result["diagnostics"]
+        self.assertEqual(diagnostic["reason"], "embedded ratified compact")
+        self.assertIn("SECTION 12. CONSTRUCTION AND SEVERABILITY", diagnostic["text"])
+
+    def test_compact_missing_or_mismatched_ratification_fails_closed(self):
+        opening = ("<p>OREGON LAWS 2023 Chap. 12</p><p>HB 2001</p>"
+                   "<p>SECTION 1. The provisions of the Example Compact are as follows:</p>"
+                   "<p>EXAMPLE COMPACT</p><p>SECTION 1. PURPOSE</p>"
+                   "<p>Purpose text.</p><p>SECTION 2. DEFINITIONS</p>"
+                   "<p>Definition text.</p>")
+        closing = ("<p>SECTION 2. The Legislative Assembly of the State of Oregon hereby ratifies the "
+                   "Example Compact set forth in section 1 of this 2023 Act.</p>")
+        tail = "<p>SECTION 3. ORS 161.005 is amended to read:</p><p>161.005. Text.</p>"
+        result = parse_session(html_document(opening + closing + tail), "fixture", 2023)
+        self.assertEqual(result["clause_count"], 3)
+        self.assertEqual([a["affected_ors_section"] for a in result["actions"]], ["161.005"])
+        for invalid in (closing.replace("Example Compact", "Other Compact"),
+                        "<p>SECTION 2. Ordinary operative text.</p>",
+                        closing.replace("section 1 of", "section 5 of")):
+            with self.assertRaisesRegex(ValueError, "duplicate operative SECTION"):
+                parse_session(html_document(opening + invalid + tail), "fixture", 2023)
 
     def test_title_case_form_heading_does_not_become_operative_section(self):
         doc = html_document("<p>OREGON LAWS 2023 Chap. 12</p><p>HB 2001</p>"

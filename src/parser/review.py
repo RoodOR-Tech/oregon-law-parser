@@ -4,6 +4,9 @@ import re
 
 def classify(row):
     text = re.sub(r'\s+', ' ', row['text']).strip()
+    if row['reason'] == 'embedded ratified compact':
+        return dict(category='embedded_instrument', disposition='expected_scope',
+                    explanation='An explicitly bounded, ratified interstate compact has internal section headings; its text is not a direct ORS amendment.')
     if row['reason'] == 'existing ORS series membership':
         return dict(category='series_membership', disposition='expected_scope',
                     explanation='Moves existing provisions into a series; does not itself create new statutory text.')

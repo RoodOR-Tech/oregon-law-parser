@@ -43,6 +43,58 @@ def token_stream(doc):
     return tokens
 
 
+def operative_clauses(text):
+    """Separate the act's operative roster from a ratified embedded compact.
+
+    An interstate compact may have its own uppercase, numbered headings.
+    Only recognize a nested roster when an explicit opening, matching title,
+    consecutive internal headings and an explicit outer ratification bound it.
+    Ambiguous duplicate numbers remain hard failures in parse_session.
+    """
+    candidates = list(CLAUSE.finditer(text))
+    clauses, embedded = [], set()
+    i = 0
+    while i < len(candidates):
+        outer = candidates[i]
+        clauses.append(outer)
+        if i + 1 >= len(candidates) or not outer[1].isdigit():
+            i += 1
+            continue
+        next_clause = candidates[i + 1]
+        opening = re.fullmatch(
+            r'The provisions of the (.+? Compact) are as follows:\s+([A-Z][A-Z \n-]+COMPACT)\s*',
+            text[outer.end():next_clause.start()], re.S)
+        if not opening or ' '.join(opening[1].upper().split()) != ' '.join(opening[2].split()):
+            i += 1
+            continue
+        # Require a new internal roster beginning at 1. Internal headings
+        # are captions, not instructions such as "ORS ... is amended ...".
+        j = i + 1
+        while j < len(candidates):
+            candidate = candidates[j]
+            heading = text[candidate.end():].split('\n', 1)[0].strip()
+            if (candidate[1] != str(j - i)
+                    or not re.fullmatch(r'[A-Z][A-Z ,;()&/-]+', heading)):
+                break
+            j += 1
+        if j == i + 1 or j >= len(candidates):
+            i += 1
+            continue
+        closing = candidates[j]
+        end = candidates[j + 1].start() if j + 1 < len(candidates) else len(text)
+        ratification = ' '.join(text[closing.end():end].split())
+        compact = re.escape(' '.join(opening[1].split()))
+        if (closing[1] == str(int(outer[1]) + 1)
+                and re.fullmatch(r'The Legislative Assembly of the State of Oregon hereby ratifies the '
+                                 + compact + r' set forth in section ' + outer[1]
+                                 + r' of this \d{4} Act\.', ratification, re.I)):
+            embedded.add(outer[1])
+            i = j
+        else:
+            i += 1
+    return clauses, embedded
+
+
 def parse_session(doc, source_url, expected_year=None, special_session=None, expected_chapter=None):
     text = doc.text
     bill = re.search(r"\b(HB|SB)\s+(\d+)\b|\bBallot\s+Measure\s+(?:No\.\s*)?(\d+)\b", text, re.I)
@@ -84,7 +136,7 @@ def parse_session(doc, source_url, expected_year=None, special_session=None, exp
     if expected_chapter is not None and chapter != expected_chapter:
         raise ValueError(f"session chapter mismatch: printed {chapter} != expected {expected_chapter}: {source_url}")
     bill_number = f"{bill[1].upper()} {bill[2]}" if bill[1] else f"Ballot Measure {bill[3]}"
-    clauses = list(CLAUSE.finditer(text))
+    clauses, embedded_compacts = operative_clauses(text)
     if not clauses:
         raise ValueError(f"no operative SECTION clauses: {source_url}")
     if len({c[1] for c in clauses}) != len(clauses):
@@ -105,6 +157,10 @@ def parse_session(doc, source_url, expected_year=None, special_session=None, exp
             content = content.slice(0, note.start())
         prefix = re.sub(r"\s+", " ", content.text).strip()
         operative_text = content.text
+        if clause[1] in embedded_compacts:
+            diagnostics.append(dict(clause=clause[1], reason='embedded ratified compact',
+                                    text=prefix))
+            continue
         condition_text = None
         # Only recognize a leading enactment contingency, never an incidental
         # ORS citation inside the replacement body. Keep the entire instruction.

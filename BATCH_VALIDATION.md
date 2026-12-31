@@ -38,8 +38,8 @@ require additional independently established plans or pinned manifests. A plan
 uses its documented URL pattern; unavailable or mismatched sources fail visibly
 rather than being silently substituted. No external account or logs are needed.
 
-The **Portable session validation** GitHub Actions workflow runs the 2016
-baseline when the workflow file changes in a pull request and offers a manual
+The **Portable session validation** GitHub Actions workflow runs the 2016–2018
+validation matrix when the workflow file changes in a pull request and offers a manual
 year-based matrix after it is present on the default branch. Its dispatch
 default is the 2016 baseline; it uploads the reports and available hash-verified public source bytes for
 failed/review-required documents even when the review gate fails. Use the local runner for persistent raw-source cache and checkpoint reuse.
@@ -104,3 +104,42 @@ validation. The parser preserves visible line-end hyphens rather than guessing w
 except for a narrow list of controlled legislative keywords (such as a
 line-wrapped “re-pealed”). Other discretionary typesetting hyphens remain
 an unresolved fidelity issue.
+
+## First 2016 baseline: observed findings
+
+On the corrected run at commit `785ae50c` (Actions run 53008926663),
+all 124 planned sources were acquired, 123 parsed, and 12 documents
+remained in the review queue. Chapter 13 failed duplicate-section
+checking because it contains a ratified interstate compact with its own
+twelve internal section headings. The bundled public regression fixture
+`fixtures/2016orlaw0013.pdf` pins source SHA-256
+`09b288205f5308a26830582b755e6e4cf702aa06c2f1b1002b012f1d0218a7bd`
+([official PDF](https://www.oregonlegislature.gov/bills_laws/lawsstatutes/2016orlaw0013.pdf)).
+The corrected parser recognizes ten outer act sections and six direct
+AMEND actions (sections 3–8, including two versions of ORS 688.201).
+It requires a matching compact title, sequential internal captions, and
+an explicit closing ratification; ambiguous numbering still fails.
+The compact text is retained as embedded-instrument evidence.
+
+The following are preliminary scope assessments of the unresolved diagnostics
+from that run, **not independent certification or automatic waivers**.
+The original source-hash-verified PDFs and document checkpoints are in the
+run artifact. The strict review gate remains unchanged.
+
+| Chapter | Act section | Evidence to reconcile |
+| --- | --- | --- |
+| 3 | 8 | Direct repeal plus a license transition provision. |
+| 30 | 10 | Application of an already-amended requirement to school determinations. |
+| 33 | 26 | Applicability dates, federal-law coordination, retroactivity and amended tax returns. |
+| 44 | 1 | Reporting on agency rules adopted, amended or repealed. |
+| 48 | 4 | Rulemaking authority referencing an already-amended ORS provision. |
+| 52 | 6 | Urban growth boundary amendment by rule, not direct amendment of cited ORS. |
+| 59 | 11 | Delayed local regulatory authority under an amended ORS. |
+| 79 | 2 | Applicability to amended/restated contracts. |
+| 82 | 57 | Appropriation adjustment and reference to amended federal law. |
+| 96 | 1 | Property-tax incentive continuity after local ordinance or resolution changes. |
+| 99 | 15 | Two direct ORS repeals recovered; separate session-law repeal retained. |
+| 112 | 1 | Property-tax exemption referring to amended local ordinances or resolutions. |
+
+The next live matrix adds 2017 and 2018. Keep the ten-year campaign
+separate from ORS-edition validation and independently reviewed legal controls.
