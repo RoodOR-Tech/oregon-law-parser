@@ -17,10 +17,16 @@ on:
         required: true
         default: '2016'
         type: string
+      refresh:
+        description: Deliberately reacquire public sources instead of replaying the source cache
+        required: false
+        default: false
+        type: boolean
 
 concurrency:
-  group: portable-session-${{ github.event_name }}-${{ github.ref }}-${{ inputs.from_year }}-${{ inputs.to_year }}
-  cancel-in-progress: true
+  # Do not abort a large matrix on a new push.
+  group: portable-session-wave2-${{ github.event_name }}-${{ github.ref }}-${{ inputs.from_year }}-${{ inputs.to_year }}
+  cancel-in-progress: false
 
 permissions:
   contents: read
@@ -35,7 +41,7 @@ jobs:
       - id: years
         env:
           FIRST_YEAR: ${{ github.event_name == 'pull_request' && '2016' || inputs.from_year }}
-          LAST_YEAR: ${{ github.event_name == 'pull_request' && '2018' || inputs.to_year }}
+          LAST_YEAR: ${{ github.event_name == 'pull_request' && '2025' || inputs.to_year }}
         run: |
           python - <<'PY' >> "$GITHUB_OUTPUT"
           import json, os
@@ -66,10 +72,57 @@ jobs:
           python-version: '3.12'
           cache: pip
       - run: python -m pip install -e .
+      - name: Restore previously acquired public source bytes
+        id: source-cache
+        if: inputs.refresh != true
+        uses: actions/cache/restore@v4
+        with:
+          path: |
+            .ors-cache/objects
+            .ors-cache/urls
+          key: portable-public-law-v1-${{ matrix.year }}-${{ github.run_id }}-${{ github.run_attempt }}
+          restore-keys: |
+            portable-public-law-v1-${{ matrix.year }}-
       - name: Validate session documents independently
         env:
           SESSION_YEAR: ${{ matrix.year }}
-        run: python -m parser.cli validate --from-year "$SESSION_YEAR" --to-year "$SESSION_YEAR" --output "validation-output/$SESSION_YEAR"
+          REFRESH: ${{ inputs.refresh == true }}
+        run: |
+          options=()
+          if [[ "$REFRESH" == "true" ]]; then options+=(--refresh); fi
+          python -m parser.cli validate --from-year "$SESSION_YEAR" --to-year "$SESSION_YEAR" --output "validation-output/$SESSION_YEAR" "${options[@]}"
+      - name: Record source-cache policy and allow future acquisition retries
+        if: always()
+        env:
+          SESSION_YEAR: ${{ matrix.year }}
+          CACHE_MATCHED_KEY: ${{ steps.source-cache.outputs.cache-matched-key }}
+          REFRESH: ${{ inputs.refresh == true }}
+        run: |
+          python - <<'PY'
+          import json, os
+          from pathlib import Path
+          output = Path("validation-output") / os.environ["SESSION_YEAR"]
+          output.mkdir(parents=True, exist_ok=True)
+          (output / "cache-policy.json").write_text(json.dumps({
+              "cache_matched_key": os.environ.get("CACHE_MATCHED_KEY") or None,
+              "refresh_requested": os.environ["REFRESH"] == "true",
+              "replay_policy": "reuse acquired source bytes; acquire missing sources",
+          }, indent=2))
+          # A confirmed 404 is part of this report, but do not cache the
+          # negative lookup across workflow runs; a later run must retry it.
+          for path in Path(".ors-cache/urls").glob("*.json"):
+              if json.loads(path.read_text()).get("http_status") == 404:
+                  path.unlink()
+          PY
+      - name: Save public source cache even when the strict review gate fails
+        if: always() && !cancelled()
+        continue-on-error: true
+        uses: actions/cache/save@v4
+        with:
+          path: |
+            .ors-cache/objects
+            .ors-cache/urls
+          key: portable-public-law-v1-${{ matrix.year }}-${{ github.run_id }}-${{ github.run_attempt }}
       - name: Preserve public source evidence for failed and review documents
         if: always()
         env:

@@ -4,6 +4,9 @@ import re
 
 def classify(row):
     text = re.sub(r'\s+', ' ', row['text']).strip()
+    if row['reason'] == 'documented deleted act section':
+        return dict(category='deleted_act_section', disposition='expected_scope',
+                    explanation='The publication explicitly identifies a deleted act section; do not invent an ADD action for it.')
     if row['reason'] == 'embedded ratified compact':
         return dict(category='embedded_instrument', disposition='expected_scope',
                     explanation='An explicitly bounded, ratified interstate compact has internal section headings; its text is not a direct ORS amendment.')

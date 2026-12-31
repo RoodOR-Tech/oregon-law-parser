@@ -26,3 +26,7 @@ __pycache__/
 *.egg-info/
 build/
 validation-output/
+
+# Unverified source revisions are evidence, never trusted fixtures.
+gold-source-quarantine/
+validation-source-quarantine/

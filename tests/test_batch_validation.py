@@ -67,6 +67,81 @@ class BatchValidationTests(unittest.TestCase):
                          ["87.059", "701.144"])
         self.assertEqual(result["diagnostics"][0]["reason"], "mixed repeal includes session-law provisions")
 
+    def test_2017_deleted_section_list_real_source(self):
+        pdf = (ROOT / "fixtures/2017orlaw0728.pdf").read_bytes()
+        self.assertEqual(hashlib.sha256(pdf).hexdigest(),
+                         "cf9fe8f5a7781357fba0198b7099ab63b4c8cf6b24c48ce5da291b6f83e2884d")
+        result = parse_session(pdf_document(pdf), "fixture", 2017, expected_chapter=728)
+        self.assertEqual(result["bill_number"], "SB 106")
+        self.assertEqual(result["clause_count"], 18)
+        self.assertEqual([(a["session_law_section"], a["action_type"], a["affected_ors_section"])
+                          for a in result["actions"]],
+                         [("7", "AMEND", "36.238")] +
+                         [(n, "ADD", None) for n in ("1", "2", "3", "4", "5", "6", "8", "10")])
+        self.assertEqual([d["deleted_section"] for d in result["diagnostics"]
+                          if d["reason"] == "documented deleted act section"], ["11"])
+
+    def test_voter_enacted_whole_act_real_source(self):
+        pdf = (ROOT / "fixtures/2017orlaw0002.pdf").read_bytes()
+        self.assertEqual(hashlib.sha256(pdf).hexdigest(),
+                         "23f0de9aeaacdf24df04a6c8b5d947ccdde821b48d748efd3059b83c30cf8153")
+        result = parse_session(pdf_document(pdf), "fixture", 2017, expected_chapter=2)
+        self.assertEqual(result["bill_number"], "Ballot Measure 99")
+        self.assertEqual(result["clause_count"], 4)
+        self.assertEqual([(a["session_law_section"], a["action_type"], a["affected_ors_section"])
+                          for a in result["actions"]],
+                         [(n, "ADD", None) for n in ("1", "2", "3", "4")])
+        for a in result["actions"]:
+            self.assertIn("Chapter 461", a["operative_text"])
+            self.assertNotIn("Act set forth above", a["raw_diff_text"])
+            self.assertTrue(all(t["operation"] == "ADD" for t in a["tokens"]))
+
+    def test_initiative_requires_explicit_membership_and_complete_roster(self):
+        title = ("<p>OREGON LAWS 2023 Chap. 12</p><p>CHAPTER 12</p>"
+                 "<p>The people of the State of Oregon adopt this ACT</p>"
+                 "<p>TO CREATE A FUND, to be made a part of the Oregon Revised Statutes, Chapter 461.</p>")
+        bodies = "<p>Section 1. Findings</p><p>Section 2. Fund</p>"
+        footer = ("<p>The Act set forth above (Ballot Measure No. 99) was proposed by initiative petition "
+                  "and was approved by the voters at the general election.</p>")
+        result = parse_session(html_document(title + bodies + footer), "fixture", 2023, expected_chapter=12)
+        self.assertEqual(len(result["actions"]), 2)
+        with self.assertRaisesRegex(ValueError, "nonconsecutive whole-act initiative"):
+            parse_session(html_document(title + bodies.replace("Section 2", "Section 3") + footer), "fixture", 2023)
+        result = parse_session(html_document(title.replace("to be made a part of", "concerning") + bodies + footer),
+                               "fixture", 2023)
+        self.assertEqual(result["actions"], [])
+        self.assertEqual(result["diagnostics"][0]["reason"], "voter-enacted initiative scope requires review")
+
+    def test_documented_deleted_section_real_source(self):
+        pdf = (ROOT / "fixtures/2018orlaw0109.pdf").read_bytes()
+        self.assertEqual(hashlib.sha256(pdf).hexdigest(),
+                         "b609464a3098b21055c0657743266d5880724c325cc6872a00b3d0e9e862957a")
+        result = parse_session(pdf_document(pdf), "fixture", 2018, expected_chapter=109)
+        self.assertEqual(result["bill_number"], "HB 4007")
+        self.assertEqual(result["clause_count"], 15)
+        self.assertEqual([(a["session_law_section"], a["action_type"], a["affected_ors_section"])
+                          for a in result["actions"]],
+                         [(n, "ADD", None) for n in ("2", "3", "4", "6", "7", "8")]
+                         + [("10", "AMEND", "205.323"), ("11", "AMEND", "306.815"),
+                            ("12", "AMEND", "458.655")])
+        diagnostic, = result["diagnostics"]
+        self.assertEqual(diagnostic["deleted_section"], "5")
+        self.assertIn("Section 5 was deleted by amendment", diagnostic["text"])
+
+    def test_undocumented_or_misplaced_deleted_sections_fail_closed(self):
+        opening = ("<p>OREGON LAWS 2023 Chap. 12</p><p>HB 2001</p>"
+                   "<p>SECTION 1. Sections 2 to 4 of this 2023 Act are added to and made a part of ORS chapter 161.</p>"
+                   "<p>SECTION 2. New body.</p>")
+        note = "<p>NOTE: Section 3 was deleted by amendment. Subsequent sections were not renumbered.</p>"
+        tail = "<p>SECTION 4. New body.</p>"
+        result = parse_session(html_document(opening + note + tail), "fixture", 2023)
+        self.assertEqual([a["session_law_section"] for a in result["actions"]], ["2", "4"])
+        for invalid in ("", note.replace("Section 3", "Section 5"),
+                        note.replace("was deleted by amendment.", "might be missing."),
+                        note + "<p>More enacted text.</p>"):
+            with self.assertRaisesRegex(ValueError, "ADD range missing numeric section"):
+                parse_session(html_document(opening + invalid + tail), "fixture", 2023)
+
     def test_ratified_compact_real_source_preserves_outer_actions(self):
         # Public Oregon Laws 2016 ch. 13 (SB 1504), retrieved during
         # historical validation; do not silently replace its source bytes.
@@ -167,6 +242,15 @@ class BatchValidationTests(unittest.TestCase):
         self.assertTrue(report["operational_gate_passed"])
         self.assertFalse(report["review_gate_passed"])
         self.assertEqual(report["statuses"], {"expectation_mismatch": 1})
+
+    def test_invalid_expectation_cannot_pass_operational_gate(self):
+        record = self.law("malformed-control.html", session_law_chapter=12,
+                          expectation={"amended": None})
+        report = validate_batch(self.manifest(record), self.cache, self.root / "invalid-control")
+        self.assertEqual(report["statuses"], {"parse_failed": 1})
+        self.assertEqual(report["parsed_documents"], 0)
+        self.assertFalse(report["operational_gate_passed"])
+        self.assertFalse(report["review_gate_passed"])
 
     def test_legacy_plan_rosters_and_two_real_reviewed_laws(self):
         plans = plans_for_years(ROOT / "operations", 2016, 2025)

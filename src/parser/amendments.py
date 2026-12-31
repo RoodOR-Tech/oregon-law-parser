@@ -5,6 +5,7 @@ from .cache import digest
 
 ORS = r"\d{1,3}[A-Z]?\.\d{3,4}(?!\d)"
 CLAUSE = re.compile(r"(?m)^\s*SECTION\s+(\d+[a-zA-Z]?)\s*\.\s*")
+INITIATIVE_CLAUSE = re.compile(r"(?m)^\s*(?:SECTION|Section)\s+(\d+[a-zA-Z]?)\s*\.\s*")
 LEXEME = re.compile(r"\w+(?:['’]\w+)*|[^\w\s]", re.UNICODE)
 
 
@@ -95,12 +96,53 @@ def operative_clauses(text):
     return clauses, embedded
 
 
+def section_order(number):
+    return (int(re.match(r"\d+", number)[0]), number[len(re.match(r"\d+", number)[0]):].lower())
+
+
+def documented_deleted_sections(clause_bodies):
+    """Recognize only explicit, bounded publication notes for deleted sections.
+
+    A missing number is not normally evidence of deletion. The printed
+    "was deleted by amendment" note must close the preceding operative
+    body, identify an absent section between its two enclosing headings,
+    and say that subsequent sections were not renumbered. Return the
+    evidence and a virtual roster for checking references, never ADD rows.
+    """
+    roster, deleted = [], {}
+    numbers = list(clause_bodies)
+    for i, number in enumerate(numbers):
+        roster.append(number)
+        if i + 1 == len(numbers):
+            continue
+        note = re.search(
+            r"(?m)^\s*(NOTE:\s+Section\s+(\d+[A-Za-z]?)\s+was\s+deleted\s+by\s+amendment\.\s+"
+            r"Subsequent\s+sections\s+were\s+not\s+renumbered\.)\s*\Z",
+            clause_bodies[number].text)
+        if not note:
+            continue
+        absent = note[2]
+        if (absent not in clause_bodies and absent not in deleted
+                and section_order(number) < section_order(absent) < section_order(numbers[i + 1])):
+            deleted[absent] = " ".join(note[1].split())
+            roster.append(absent)
+    return roster, deleted
+
+
 def parse_session(doc, source_url, expected_year=None, special_session=None, expected_chapter=None):
     text = doc.text
+    # Some voter-enacted measures identify the ballot number only in the
+    # official proclamation footer, not the legislative masthead. Their title
+    # may name an ORS chapter, which is not the printed session-law chapter.
+    initiative_intro = re.search(r'(?m)^The people of the State of Oregon adopt this ACT\b', text)
+    initiative_footer = re.search(
+        r'(?m)^The Act set forth above \(Ballot Measure No\.\s*(\d+)\)\s+was\s+pro-?posed\s+'
+        r'by initiative petition and was approved by the voters\b', text)
+    initiative = bool(initiative_intro and initiative_footer and initiative_intro.end() < initiative_footer.start())
     bill = re.search(r"\b(HB|SB)\s+(\d+)\b|\bBallot\s+Measure\s+(?:No\.\s*)?(\d+)\b", text, re.I)
     # The title/body can cite earlier Oregon Laws at a wrapped line start.
     # Only the publication masthead, before the bill citation, states identity.
-    masthead = text[:bill.start()] if bill else text
+    masthead = text[:initiative_intro.start()] if initiative else (text[:bill.start()] if bill else text)
     headers = list(re.finditer(r"(?mi)^[ \t]*(?:(?:Chapter|Chap\.)\s+\d+\s+)?OREGON\s+LAWS\s+((?:18|19|20|21)\d{2})([^\n]*)", masthead))
     years = {int(m[1]) for m in headers}
     if len(years) != 1:
@@ -130,24 +172,47 @@ def parse_session(doc, source_url, expected_year=None, special_session=None, exp
     # the bill and chapter numbers on a recognized Oregon Laws masthead.
     chapter_numbers = {int(m[1]) for m in re.finditer(
         r"\b(?:CHAPTER|Chap\.)\s+(\d+)\b", masthead, re.I)}
-    if len(chapter_numbers) != 1 or bill is None:
+    if len(chapter_numbers) != 1 or (bill is None and not initiative):
         raise ValueError(f"ambiguous/missing session chapter or bill identity: {source_url}")
     chapter = chapter_numbers.pop()
     if expected_chapter is not None and chapter != expected_chapter:
         raise ValueError(f"session chapter mismatch: printed {chapter} != expected {expected_chapter}: {source_url}")
-    bill_number = f"{bill[1].upper()} {bill[2]}" if bill[1] else f"Ballot Measure {bill[3]}"
-    clauses, embedded_compacts = operative_clauses(text)
+    if initiative:
+        bill_number = f"Ballot Measure {initiative_footer[1]}"
+        # The proclamation is publication metadata, never enacted text.
+        text = text[:initiative_footer.start()]
+        clauses = list(INITIATIVE_CLAUSE.finditer(text, initiative_intro.end()))
+        embedded_compacts = set()
+    else:
+        bill_number = f"{bill[1].upper()} {bill[2]}" if bill[1] else f"Ballot Measure {bill[3]}"
+        clauses, embedded_compacts = operative_clauses(text)
     if not clauses:
         raise ValueError(f"no operative SECTION clauses: {source_url}")
     if len({c[1] for c in clauses}) != len(clauses):
         raise ValueError(f'duplicate operative SECTION identity: {source_url}')
     clause_bodies = {clause[1]: doc.slice(clause.end(), clauses[i+1].start() if i+1 < len(clauses) else len(text))
                      for i, clause in enumerate(clauses)}
+    whole_act_addition = None
+    if initiative:
+        title = " ".join(text[initiative_intro.end():clauses[0].start()].split())
+        # A measure can expressly make the whole act a part of an ORS
+        # chapter. This is not an assignment of future ORS section numbers.
+        if re.fullmatch(r"TO CREATE [A-Z][A-Z ,'-]+, to be made a part of the Oregon Revised Statutes, Chapter \d+[A-Z]?\.", title):
+            if [c[1] for c in clauses] != [str(n) for n in range(1, len(clauses) + 1)]:
+                raise ValueError("nonconsecutive whole-act initiative sections")
+            if any(re.search(r'\b(?:amended|repealed|renumbered)\b', body.text, re.I)
+                   for body in clause_bodies.values()):
+                raise ValueError("whole-act initiative contains potentially mixed actions")
+            whole_act_addition = title
+    ordered_sections, deleted_sections = documented_deleted_sections(clause_bodies)
     for number, body in list(clause_bodies.items()):
         end_note = re.search(r'(?m)^\s*(?:NOTE:|Approved by the Governor\b|Filed in the office of Secretary\b|Effective date\b)', body.text)
         if end_note:
             clause_bodies[number] = body.slice(0, end_note.start())
     actions, diagnostics = [], []
+    if initiative and not whole_act_addition:
+        diagnostics.append(dict(clause=clauses[0][1], reason='voter-enacted initiative scope requires review',
+                                text=" ".join(text[initiative_intro.start():clauses[0].start()].split())))
     for i, clause in enumerate(clauses):
         end = clauses[i+1].start() if i+1 < len(clauses) else len(text)
         content = doc.slice(clause.end(), end)
@@ -157,6 +222,19 @@ def parse_session(doc, source_url, expected_year=None, special_session=None, exp
             content = content.slice(0, note.start())
         prefix = re.sub(r"\s+", " ", content.text).strip()
         operative_text = content.text
+        if whole_act_addition:
+            tokens = token_stream(content)
+            for token in tokens:
+                token["operation"] = "ADD"
+            identity = f"{year}:{special_session}:{chapter}:{clause[1]}:ADD:uncodified"
+            actions.append(dict(id=digest(identity.encode()), bill_number=bill_number,
+                                session_year=year, affected_ors_section=None, action_type="ADD",
+                                raw_diff_text=content.text, tokens=tokens, session_law_chapter=chapter,
+                                session_law_section=clause[1], special_session=special_session,
+                                source_url=source_url, condition_text=None,
+                                operative_text=whole_act_addition + "\n" + operative_text,
+                                token_text=content.text))
+            continue
         if clause[1] in embedded_compacts:
             diagnostics.append(dict(clause=clause[1], reason='embedded ratified compact',
                                     text=prefix))
@@ -240,7 +318,7 @@ def parse_session(doc, source_url, expected_year=None, special_session=None, exp
                         if span:
                             # Use the actual printed operative-section roster
                             # for ranges, including lettered section numbers.
-                            ordered = list(clause_bodies)
+                            ordered = ordered_sections
                             if span[1] not in ordered or span[2] not in ordered:
                                 raise ValueError(f"ADD range endpoint missing: {part}")
                             begin, end = ordered.index(span[1]), ordered.index(span[2])
@@ -257,6 +335,10 @@ def parse_session(doc, source_url, expected_year=None, special_session=None, exp
                         else:
                             raise ValueError(f"unsupported ADD section list: {membership[1]}")
                     for added_number in dict.fromkeys(numbers):
+                        if added_number in deleted_sections:
+                            diagnostics.append(dict(clause=clause[1], reason='documented deleted act section',
+                                text=deleted_sections[added_number], deleted_section=added_number))
+                            continue
                         if added_number not in clause_bodies:
                             raise ValueError(f"ADD refers to missing act section {added_number}")
                         added_body = clause_bodies[added_number]

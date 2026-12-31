@@ -38,11 +38,17 @@ require additional independently established plans or pinned manifests. A plan
 uses its documented URL pattern; unavailable or mismatched sources fail visibly
 rather than being silently substituted. No external account or logs are needed.
 
-The **Portable session validation** GitHub Actions workflow runs the 2016–2018
-validation matrix when the workflow file changes in a pull request and offers a manual
+The **Portable session validation** GitHub Actions workflow runs the complete 2016–2025
+validation matrix for the next historical wave when the workflow file changes in a pull request and offers a manual
 year-based matrix after it is present on the default branch. Its dispatch
 default is the 2016 baseline; it uploads the reports and available hash-verified public source bytes for
-failed/review-required documents even when the review gate fails. Use the local runner for persistent raw-source cache and checkpoint reuse.
+failed/review-required documents even when the review gate fails. The workflow
+now persists acquired public source objects and URL metadata on a best-effort
+basis, even if the strict gate fails. Reuse is a replay of previously acquired
+bytes, not verification that URLs are still serving the same bytes; use the
+manual refresh option to deliberately reacquire them. A cache may be evicted.
+Every report retains source hashes and cache policy; the local runner remains
+the durable option for source pinning and document-checkpoint reuse.
 
 ## Independent reviewed controls
 
@@ -143,3 +149,59 @@ run artifact. The strict review gate remains unchanged.
 
 The next live matrix adds 2017 and 2018. Keep the ten-year campaign
 separate from ORS-edition validation and independently reviewed legal controls.
+
+
+## Second historical wave: 2016 and 2018 findings
+
+The first expanded run at `632a4d79` (Actions run 53010689989) confirmed
+all 124/124 2016 sources acquired and parsed with unique identities (112 clean,
+12 review-required). The operational gate passes; the strict review gate does
+not. For 2018, all 122 sources were acquired, 121 parsed, 117 clean and four
+review-required. Chapter 109 was the sole operational failure.
+
+The source is [Oregon Laws 2018 chapter 109 (HB 4007)](https://www.oregonlegislature.gov/bills_laws/lawsstatutes/2018orlaw0109.pdf),
+bundled in `fixtures/2018orlaw0109.pdf` at SHA-256
+`b609464a3098b21055c0657743266d5880724c325cc6872a00b3d0e9e862957a`.
+The publication explicitly notes that section 5 was deleted by amendment and
+subsequent sections were not renumbered. The parser recognizes the bounded
+documented gap, preserves the note, and produces ADD actions for sections
+2, 3, 4, 6, 7 and 8 (not 5) plus direct AMEND actions for sections 10–12.
+Unknown gaps still fail closed. A malformed control record also cannot
+make an operational gate pass.
+
+The 2018 review queue concerns four chapters: 15 (historical guest-ranch status),
+61 (licensing-board transition), 64 (equipment-tax reporting and valuation),
+and 101 (tax applicability and federal coordination). These preliminary scope
+assessments do not waive the existing review gate.
+
+The 2017 job subsequently finished at the same commit: 749 of 750 sources
+acquired, 747 parsed, 718 clean, 29 review-required, two parse failures and
+one HTTP 503 (chapter 74). Chapter 728 explicitly documents deleted section
+11 in a list of new provisions. Chapter 2 is a voter-enacted measure
+(Ballot Measure 99), with the ballot identity printed in the proclamation
+footer and a title directing the act as a whole into ORS chapter 461.
+The parser now recovers chapter 728's eight ADD actions and one AMEND, and
+chapter 2's four ADD actions without inventing future ORS section numbers.
+The official source bytes are pinned in fixtures:
+
+- [2017 chapter 2](https://www.oregonlegislature.gov/bills_laws/lawsstatutes/2017orlaw0002.pdf):
+  `23f0de9aeaacdf24df04a6c8b5d947ccdde821b48d748efd3059b83c30cf8153`.
+- [2017 chapter 728](https://www.oregonlegislature.gov/bills_laws/lawsstatutes/2017orlaw0728.pdf):
+  `cf9fe8f5a7781357fba0198b7099ab63b4c8cf6b24c48ce5da291b6f83e2884d`.
+
+The next workflow tests all 3,865 planned chapter slots for 2016–2025 on a
+single commit, including retrying the transient 2017 acquisition failure.
+Previous results across different commits are discovery evidence, not an
+all-years validation pass on final code.
+
+## Gold/unseen source integrity
+
+Previous legacy CI failed acquisition of 12 of 50 gold sources and 18 of 25
+unseen sources because current downloaded bytes did not match the frozen
+source hashes. The acquisition utility now refuses unpinned or mismatched
+bytes before publishing fixtures, reports expected and actual SHA-256 plus
+hash-match status, and optionally quarantines downloaded public revisions
+under their actual digest. CI uploads this evidence separately. Existing
+mismatched local fixtures are left untouched; reacquire original matching
+bytes or independently re-review revised source before updating a corpus.
+The expected labels and pinned hashes have not been changed.

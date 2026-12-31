@@ -169,7 +169,6 @@ def validate_batch(manifest, cache, directory, log=lambda _: None, fingerprint=N
             else:
                 try:
                     summary = summarize_document(record, data, year, cache.root / "extracted")
-                    result["summary"] = summary
                     expected_fields = record.get("expectation")
                     mismatches = {}
                     if expected_fields is not None:
@@ -179,6 +178,7 @@ def validate_batch(manifest, cache, directory, log=lambda _: None, fingerprint=N
                                 value = sorted(set(value))
                             if actual != value:
                                 mismatches[field] = {"expected": value, "actual": actual}
+                    result["summary"] = summary
                     if mismatches:
                         result.update(status="expectation_mismatch", mismatches=mismatches)
                     elif any(d["disposition"] == "review_required" for d in summary["diagnostics"]):
@@ -198,9 +198,9 @@ def validate_batch(manifest, cache, directory, log=lambda _: None, fingerprint=N
     duplicates = [{"identity": list(key), "sources": urls}
                   for key, urls in by_identity.items() if len(urls) > 1]
     statuses = Counter(r["status"] for r in results)
-    parsed = sum("summary" in r for r in results)
+    parsed = sum(statuses[s] for s in ("parsed", "review_required", "expectation_mismatch"))
     acquisition_complete = not statuses["acquisition_failed"]
-    operational_passed = acquisition_complete and parsed == expected and not duplicates
+    operational_passed = acquisition_complete and not statuses["parse_failed"] and parsed == expected and not duplicates
     review_passed = operational_passed and not statuses["review_required"] and not statuses["expectation_mismatch"]
     reviewed_count = sum("expectation" in r["record"] for r in results)
     report = dict(schema_version=1, scope=manifest.get("scope", "manifest-roster"),
