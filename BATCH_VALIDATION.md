@@ -38,8 +38,9 @@ require additional independently established plans or pinned manifests. A plan
 uses its documented URL pattern; unavailable or mismatched sources fail visibly
 rather than being silently substituted. No external account or logs are needed.
 
-The manual **Portable session validation** GitHub Actions workflow offers a
-year-based matrix after the workflow is present on the default branch. Its
+The **Portable session validation** GitHub Actions workflow runs the 2016
+baseline when the workflow file changes in a pull request and offers a manual
+year-based matrix after it is present on the default branch. Its dispatch
 default is the 2016 baseline; it uploads the reports even when the review gate
 fails. Use the local runner for persistent raw-source cache and checkpoint reuse.
 
