@@ -2,8 +2,11 @@
 import argparse
 import hashlib
 import json
+import os
+import re
 import ssl
 import sys
+import tempfile
 import time
 import urllib.request
 from pathlib import Path
@@ -18,6 +21,18 @@ ALLOWED_HOSTS = {
 
 def sha256_bytes(data):
     return hashlib.sha256(data).hexdigest()
+
+
+def atomic_write(path, data):
+    """Publish a fixture only after its format and pinned hash were verified."""
+    path.parent.mkdir(parents=True, exist_ok=True)
+    fd, temporary = tempfile.mkstemp(dir=path.parent, prefix=path.name + ".")
+    try:
+        with os.fdopen(fd, "wb") as stream:
+            stream.write(data)
+        os.replace(temporary, path)
+    finally:
+        Path(temporary).unlink(missing_ok=True)
 
 
 def source_format(data):
@@ -60,6 +75,7 @@ def main():
     parser.add_argument("--manifest", required=True)
     parser.add_argument("--repo-root", default=".")
     parser.add_argument("--report", required=True)
+    parser.add_argument("--quarantine-dir", help="Optional evidence directory for mismatched downloaded public sources; never used as fixtures")
     parser.add_argument("--retries", type=int, default=3)
     parser.add_argument("--timeout", type=int, default=60)
     args = parser.parse_args()
@@ -86,6 +102,9 @@ def main():
         if host not in ALLOWED_HOSTS:
             errors.append(f'{item["id"]}: source host not allowlisted: {host!r}')
             continue
+        if not isinstance(expected_hash, str) or not re.fullmatch(r"[0-9a-f]{64}", expected_hash):
+            errors.append(f'{item["id"]}: missing or invalid pinned source SHA-256')
+            continue
         if fixture_format is None:
             errors.append(f'{item["id"]}: unsupported fixture extension: {fixture.suffix!r}')
             continue
@@ -95,7 +114,6 @@ def main():
             digest = sha256_bytes(data)
             status = "existing"
         else:
-            fixture.parent.mkdir(parents=True, exist_ok=True)
             try:
                 data, download_attempts = download_source(
                     source_url,
@@ -114,7 +132,6 @@ def main():
                 )
                 continue
             digest = sha256_bytes(data)
-            fixture.write_bytes(data)
             status = "downloaded"
 
         actual_format = source_format(data)
@@ -124,16 +141,29 @@ def main():
             )
             continue
 
-        if expected_hash and digest != expected_hash:
+        matches = digest == expected_hash
+        quarantine = None
+        if not matches:
             errors.append(f'{item["id"]}: SHA-256 mismatch: expected {expected_hash}, got {digest}')
+            # Do not write unpinned bytes to the fixture path, or replace an
+            # existing local fixture. Keep public download evidence separate.
+            if status == "downloaded" and args.quarantine_dir:
+                quarantine = Path(args.quarantine_dir) / (digest + fixture.suffix.lower())
+                atomic_write(quarantine, data)
+        elif status == "downloaded":
+            atomic_write(fixture, data)
 
         acquired.append({
             "id": item["id"],
             "fixture": item["fixture"],
             "sourceFormat": actual_format,
-            "status": status,
+            "status": status if matches else "hash_mismatch",
+            "sourceLocation": status,
             "sha256": digest,
-            "hashPinned": bool(expected_hash),
+            "expectedSha256": expected_hash,
+            "hashPinned": True,
+            "hashMatches": matches,
+            "quarantinePath": str(quarantine) if quarantine is not None else None,
             "downloadAttempts": download_attempts,
         })
 

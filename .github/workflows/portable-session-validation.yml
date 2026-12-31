@@ -1,0 +1,237 @@
+name: Portable session validation
+
+on:
+  pull_request:
+    branches: [master]
+    paths:
+      - '.github/workflows/portable-session-validation.yml'
+  workflow_dispatch:
+    inputs:
+      from_year:
+        description: First session year (existing operational plans)
+        required: true
+        default: '2016'
+        type: string
+      to_year:
+        description: Last session year (inclusive)
+        required: true
+        default: '2016'
+        type: string
+      refresh:
+        description: Deliberately reacquire public sources instead of replaying the source cache
+        required: false
+        default: false
+        type: boolean
+
+concurrency:
+  # Do not abort a large matrix on a new push.
+  group: portable-session-wave2-${{ github.event_name }}-${{ github.ref }}-${{ inputs.from_year }}-${{ inputs.to_year }}
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+
+jobs:
+  roster:
+    runs-on: ubuntu-latest
+    outputs:
+      years: ${{ steps.years.outputs.years }}
+    steps:
+      - uses: actions/checkout@v4
+      - id: years
+        env:
+          FIRST_YEAR: ${{ github.event_name == 'pull_request' && '2016' || inputs.from_year }}
+          LAST_YEAR: ${{ github.event_name == 'pull_request' && '2025' || inputs.to_year }}
+        run: |
+          python - <<'PY' >> "$GITHUB_OUTPUT"
+          import json, os
+          from pathlib import Path
+          first, last = int(os.environ["FIRST_YEAR"]), int(os.environ["LAST_YEAR"])
+          if not 1999 <= first <= last <= 2199 or last-first > 9:
+              raise SystemExit("Select at most 10 years, starting in 1999 or later")
+          years = list(range(first, last+1))
+          planned = {json.loads(p.read_text())["sessionYear"] for p in Path("operations").glob("*-session-plan.json")}
+          if set(years) - planned:
+              raise SystemExit(f"Missing operational plans: {sorted(set(years)-planned)}")
+          print("years=" + json.dumps(years))
+          PY
+
+  validate:
+    needs: roster
+    runs-on: ubuntu-latest
+    timeout-minutes: 360
+    strategy:
+      fail-fast: false
+      max-parallel: 2
+      matrix:
+        year: ${{ fromJSON(needs.roster.outputs.years) }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+          cache: pip
+      - run: python -m pip install -e .
+      - name: Restore previously acquired public source bytes
+        id: source-cache
+        if: inputs.refresh != true
+        uses: actions/cache/restore@v4
+        with:
+          path: |
+            .ors-cache/objects
+            .ors-cache/urls
+          key: portable-public-law-v1-${{ matrix.year }}-${{ github.run_id }}-${{ github.run_attempt }}
+          restore-keys: |
+            portable-public-law-v1-${{ matrix.year }}-
+      - name: Validate session documents independently
+        env:
+          SESSION_YEAR: ${{ matrix.year }}
+          REFRESH: ${{ inputs.refresh == true }}
+        run: |
+          options=()
+          if [[ "$REFRESH" == "true" ]]; then options+=(--refresh); fi
+          python -m parser.cli validate --from-year "$SESSION_YEAR" --to-year "$SESSION_YEAR" --output "validation-output/$SESSION_YEAR" "${options[@]}"
+      - name: Record source-cache policy and allow future acquisition retries
+        if: always()
+        env:
+          SESSION_YEAR: ${{ matrix.year }}
+          CACHE_MATCHED_KEY: ${{ steps.source-cache.outputs.cache-matched-key }}
+          REFRESH: ${{ inputs.refresh == true }}
+        run: |
+          python - <<'PY'
+          import json, os
+          from pathlib import Path
+          output = Path("validation-output") / os.environ["SESSION_YEAR"]
+          output.mkdir(parents=True, exist_ok=True)
+          (output / "cache-policy.json").write_text(json.dumps({
+              "cache_matched_key": os.environ.get("CACHE_MATCHED_KEY") or None,
+              "refresh_requested": os.environ["REFRESH"] == "true",
+              "replay_policy": "reuse acquired source bytes; acquire missing sources",
+          }, indent=2))
+          # A confirmed 404 is part of this report, but do not cache the
+          # negative lookup across workflow runs; a later run must retry it.
+          for path in Path(".ors-cache/urls").glob("*.json"):
+              if json.loads(path.read_text()).get("http_status") == 404:
+                  path.unlink()
+          PY
+      - name: Save public source cache even when the strict review gate fails
+        if: always() && !cancelled()
+        continue-on-error: true
+        uses: actions/cache/save@v4
+        with:
+          path: |
+            .ors-cache/objects
+            .ors-cache/urls
+          key: portable-public-law-v1-${{ matrix.year }}-${{ github.run_id }}-${{ github.run_attempt }}
+      - name: Preserve public source evidence for failed and review documents
+        if: always()
+        env:
+          SESSION_YEAR: ${{ matrix.year }}
+        run: |
+          python - <<'PY'
+          import hashlib, json, os
+          from pathlib import Path
+          output = Path("validation-output") / os.environ["SESSION_YEAR"]
+          evidence = output / "evidence"
+          evidence.mkdir(parents=True, exist_ok=True)
+          rows = []
+          for checkpoint in output.glob("*/documents/*.json"):
+              item = json.loads(checkpoint.read_text())
+              if item.get("status") not in ("parse_failed", "review_required", "expectation_mismatch"):
+                  continue
+              sha = item.get("sha256")
+              if not sha or len(sha) != 64:
+                  continue
+              source = Path(".ors-cache/objects") / sha
+              if source.is_file():
+                  data = source.read_bytes()
+                  if hashlib.sha256(data).hexdigest() != sha:
+                      raise SystemExit("Source evidence cache hash mismatch")
+                  (evidence / (sha + (".pdf" if data.startswith(b"%PDF") else ".html"))).write_bytes(data)
+                  rows.append({"source_url": item["record"]["source_url"], "sha256": sha,
+                               "status": item["status"]})
+          (evidence / "source-manifest.json").write_text(json.dumps(rows, indent=2))
+          PY
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: portable-validation-${{ matrix.year }}
+          path: validation-output/${{ matrix.year }}/
+          if-no-files-found: warn
+          retention-days: 90
+
+  campaign:
+    if: always() && needs.roster.result == 'success'
+    needs: [roster, validate]
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Download completed session artifacts
+        uses: actions/download-artifact@v4
+        with:
+          pattern: portable-validation-*
+          path: campaign-input
+      - name: Rebuild frozen unseen control manifest
+        run: |
+          python tools/build_unseen_validation_manifest.py \
+            --selection validation/pending/unseen-25-candidates.json \
+            --hashes validation/reviews/unseen-25-source-hashes.json \
+            --reviews validation/reviews/batch*-expectations.json \
+            --quality-targets-from gold/manifest.json \
+            --output unseen-portable-controls.json
+      - name: Summarize all planned sessions and unresolved documents
+        if: always()
+        env:
+          EXPECTED_YEARS: ${{ needs.roster.outputs.years }}
+        run: |
+          status=0
+          python tools/summarize_portable_campaign.py --artifacts campaign-input --years "$EXPECTED_YEARS" --output campaign-output \
+            --control-manifest gold/manifest.json --control-manifest unseen-portable-controls.json || status=$?
+          if [[ -f campaign-output/campaign-summary.md ]]; then
+            cat campaign-output/campaign-summary.md >> "$GITHUB_STEP_SUMMARY"
+          fi
+          exit "$status"
+      - name: Set up independent table comparison runtime
+        if: always() && !cancelled()
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+          cache: pip
+      - name: Install portable parser for source acquisition
+        if: always() && !cancelled()
+        run: python -m pip install -e .
+      - name: Stage independent annual A/R tables
+        if: always() && !cancelled()
+        env:
+          EXPECTED_YEARS: ${{ needs.roster.outputs.years }}
+        run: |
+          read -r first last <<< "$(python -c 'import os,json; y=json.loads(os.environ["EXPECTED_YEARS"]); print(min(y),max(y))')"
+          python tools/stage_portable_ar_sources.py --from-year "$first" --to-year "$last" --output campaign-output/ar-sources
+      - name: Compare direct act-section references against independent tables
+        if: always() && !cancelled()
+        run: |
+          status=0
+          python tools/compare_portable_ar_tables.py --ar-sources campaign-output/ar-sources \
+            --artifacts campaign-input --output campaign-output/ar-comparison || status=$?
+          if [[ -f campaign-output/ar-comparison/ar-comparison.json ]]; then
+            python - <<'PY' >> "$GITHUB_STEP_SUMMARY"
+          import json
+          from pathlib import Path
+          r = json.loads(Path("campaign-output/ar-comparison/ar-comparison.json").read_text())
+          print("\n## Independent annual A/R comparison\n")
+          print(f"- Direct table references: {r['reference_rows']}")
+          for k,v in sorted(r['statuses'].items()):
+              print(f"- {k}: {v}")
+          print(f"- All table lines accounted for: {r['all_normalized_without_unrecognized_lines']}")
+          print("- Machine reconciliation only; no legal certification claimed.")
+          PY
+          fi
+          exit "$status"
+      - name: Upload campaign-wide report and review queue
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: portable-campaign-summary
+          path: campaign-output/
+          if-no-files-found: error
+          retention-days: 90

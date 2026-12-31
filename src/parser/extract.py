@@ -40,11 +40,18 @@ def normalize(items):
                     continue
             chars.append(c)
             styles.append((bold, underline))
-    # Join only line-end hyphenation, keeping visible compound hyphens elsewhere.
+    # Preserve visible compound hyphens unless the line break splits a
+    # controlled legislative keyword. Do not guess at arbitrary word spelling.
+    # For example, the official former-provision PDF contains "re-\npealed";
+    # treating that as an ordinary hyphen hides its repealed status.
     text = "".join(chars)
     remove = set()
-    for m in re.finditer(r"(?<=[A-Za-z])-\n(?=[a-z])", text):
-        remove.update(range(m.start(), m.end()))
+    keywords = {"repealed", "amended", "renumbered", "amendment", "amendments"}
+    for m in re.finditer(r"([A-Za-z]+)-\n([a-z]+)", text):
+        hyphen = m.end(1)
+        remove.add(hyphen + 1)
+        if (m[1] + m[2]).lower() in keywords:
+            remove.add(hyphen)
     return Document("".join(c for i, c in enumerate(chars) if i not in remove),
                     [s for i, s in enumerate(styles) if i not in remove])
 
@@ -80,7 +87,7 @@ def deduplicate_chars(chars):
     return sorted(result, key=lambda char: positions[id(char)])
 
 
-def reading_regions(chars, mid, heading_bottom=0):
+def reading_regions(chars, mid, heading_bottom=0, rule_positions=()):
     """Read columns within horizontal bands separated by full-width rules.
 
     ORS switches from columns to forms/tables at printed underscore rules.
@@ -89,10 +96,13 @@ def reading_regions(chars, mid, heading_bottom=0):
     """
     lines = _lines(chars)
     left, right = min(c['x0'] for c in chars), max(c['x1'] for c in chars)
-    rules = [line for line in lines if re.fullmatch(r'[_\-]{10,}', _line_text(line))
+    rules = [line for line in lines if re.fullmatch(r'(?:[_\-]{10,}|\[\s*[_\-]{10,}\s*\])', _line_text(line))
              and line[0]['x0'] < mid < line[-1]['x1']
              and line[-1]['x1'] - line[0]['x0'] > (right-left)*.75]
-    boundaries = sorted({heading_bottom} | {line[0]['top'] for line in rules}
+    # Only use the added near-gutter space heuristic on pages with new,
+    # explicit table boundaries. Do not change ordinary two-column pages.
+    inspect_spaces = bool(rule_positions or any(_line_text(line).startswith("[") for line in rules))
+    boundaries = sorted({heading_bottom} | set(rule_positions) | {line[0]['top'] for line in rules}
                         | {max(c['bottom'] for c in line) for line in rules})
     bands = []
     previous = float('-inf')
@@ -106,6 +116,16 @@ def reading_regions(chars, mid, heading_bottom=0):
         # characters spanning both sides of the gutter within one text run.
         crosses = any(any(c['x0'] < mid < c['x1'] and c['text'].strip()
                           for c in line) for line in band_lines)
+        if not crosses and inspect_spaces:
+            # A full-width heading can have a space exactly at the gutter;
+            # two independent columns have a much wider intervening gap.
+            # Check only genuine non-whitespace neighbours on opposite sides.
+            for line in band_lines:
+                left_edges = [c['x1'] for c in line if c['x1'] <= mid and c['text'].strip()]
+                right_edges = [c['x0'] for c in line if c['x0'] >= mid and c['text'].strip()]
+                if left_edges and right_edges and min(right_edges) - max(left_edges) <= 8:
+                    crosses = True
+                    break
         if stop <= heading_bottom or crosses:
             bands.append(band)
         else:
@@ -187,7 +207,19 @@ def pdf_document(data, columns=2, running_headers=True, cache_dir=None):
                 continue  # printed blank verso carrying only running header/footer
             regions = [chars]
             if columns == 2:
-                regions = reading_regions(chars, page_mid, heading_bottom)
+                # Tables may end at a drawn rule instead of printed
+                # underscores (e.g. 2025 chapter 564). Only use interior,
+                # near-full-page, horizontal rules that cross the gutter
+                # and do not intersect a body glyph.
+                top, bottom = min(c['top'] for c in chars), max(c['bottom'] for c in chars)
+                graphic_rules = [e['top'] for e in page.edges
+                                 if abs(e['top'] - e['bottom']) < 1
+                                 and e['x1'] - e['x0'] > page.width * .75
+                                 and e['x0'] < page_mid < e['x1']
+                                 and top < e['top'] < bottom
+                                 and not any(c['text'].strip() and c['top'] < e['top'] < c['bottom']
+                                             for c in chars)]
+                regions = reading_regions(chars, page_mid, heading_bottom, graphic_rules)
             for region in regions:
                 for line in _lines(region):
                     previous = None

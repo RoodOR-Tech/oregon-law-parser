@@ -84,8 +84,9 @@ jobs:
           python3 ../tools/acquire_gold_fixtures.py \
             --manifest ../gold/manifest.json \
             --repo-root .. \
-            --report ../gold-fixture-acquisition.json
-          jq -e '.valid == true and ([.documents[].hashPinned] | all)' ../gold-fixture-acquisition.json >/dev/null
+            --report ../gold-fixture-acquisition.json \
+            --quarantine-dir ../gold-source-quarantine
+          jq -e '.valid == true and ([.documents[] | (.hashPinned and .hashMatches)] | all)' ../gold-fixture-acquisition.json >/dev/null
 
       - name: Validate gold corpus review metadata
         run: |
@@ -157,6 +158,15 @@ jobs:
           name: gold-fixture-acquisition
           path: gold-fixture-acquisition.json
           if-no-files-found: warn
+          retention-days: 30
+
+      - name: Upload quarantined public source revisions
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: gold-source-integrity-evidence
+          path: gold-source-quarantine/
+          if-no-files-found: ignore
           retention-days: 30
 
       - name: Upload gold validation report

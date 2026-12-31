@@ -20,6 +20,7 @@ sources. Full discovery can take considerable time. For a small real-source run,
 add `--chapters 1 --session-limit 2`.
 
 See [portable pipeline usage, schema, queries and validation scope](PORTABLE_PIPELINE.md).
+For independent, resumable historical validation, see [batch validation](BATCH_VALIDATION.md).
 Export a searchable website from the generated database:
 
 ```sh

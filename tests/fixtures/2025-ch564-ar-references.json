@@ -1,0 +1,348 @@
+{
+  "schema_version": 1,
+  "scope": "Direct ORS A/R references for Oregon Laws 2025 chapter 564 only; uncodified rows excluded.",
+  "source_url": "https://www.oregonlegislature.gov/bills_laws/lawsstatutes/2025OrLawAR.pdf",
+  "source_sha256": "45604ea07872d35264112397b0a070bb47efe8d04775ed788dfdcd829734d517",
+  "session_year": 2025,
+  "session_law_chapter": 564,
+  "bill_number": "HB 2342",
+  "method": "Extracted from the official table, page 12 right and page 13 left. Page 13 continues the ORS 508.949 entry from page 12; the three c.564 uncodified references on pages 19\u201320 are not direct ORS A/R references. Cross-check only, not full legal certification.",
+  "references": [
+    {
+      "affected_ors_section": "496.146",
+      "action_type": "AMEND",
+      "session_law_section": "10",
+      "page": 12,
+      "column": "right"
+    },
+    {
+      "affected_ors_section": "496.146",
+      "action_type": "AMEND",
+      "session_law_section": "11",
+      "page": 12,
+      "column": "right"
+    },
+    {
+      "affected_ors_section": "496.303",
+      "action_type": "AMEND",
+      "session_law_section": "13",
+      "page": 12,
+      "column": "right"
+    },
+    {
+      "affected_ors_section": "497.061",
+      "action_type": "AMEND",
+      "session_law_section": "1",
+      "page": 12,
+      "column": "right"
+    },
+    {
+      "affected_ors_section": "497.061",
+      "action_type": "AMEND",
+      "session_law_section": "6",
+      "page": 12,
+      "column": "right"
+    },
+    {
+      "affected_ors_section": "497.061",
+      "action_type": "AMEND",
+      "session_law_section": "8",
+      "page": 12,
+      "column": "right"
+    },
+    {
+      "affected_ors_section": "508.116",
+      "action_type": "AMEND",
+      "session_law_section": "15",
+      "page": 12,
+      "column": "right"
+    },
+    {
+      "affected_ors_section": "508.116",
+      "action_type": "AMEND",
+      "session_law_section": "17",
+      "page": 12,
+      "column": "right"
+    },
+    {
+      "affected_ors_section": "508.116",
+      "action_type": "AMEND",
+      "session_law_section": "19",
+      "page": 12,
+      "column": "right"
+    },
+    {
+      "affected_ors_section": "508.285",
+      "action_type": "AMEND",
+      "session_law_section": "21",
+      "page": 12,
+      "column": "right"
+    },
+    {
+      "affected_ors_section": "508.285",
+      "action_type": "AMEND",
+      "session_law_section": "23",
+      "page": 12,
+      "column": "right"
+    },
+    {
+      "affected_ors_section": "508.285",
+      "action_type": "AMEND",
+      "session_law_section": "25",
+      "page": 12,
+      "column": "right"
+    },
+    {
+      "affected_ors_section": "508.505",
+      "action_type": "AMEND",
+      "session_law_section": "27",
+      "page": 12,
+      "column": "right"
+    },
+    {
+      "affected_ors_section": "508.505",
+      "action_type": "AMEND",
+      "session_law_section": "29",
+      "page": 12,
+      "column": "right"
+    },
+    {
+      "affected_ors_section": "508.505",
+      "action_type": "AMEND",
+      "session_law_section": "31",
+      "page": 12,
+      "column": "right"
+    },
+    {
+      "affected_ors_section": "508.550",
+      "action_type": "AMEND",
+      "session_law_section": "33",
+      "page": 12,
+      "column": "right"
+    },
+    {
+      "affected_ors_section": "508.550",
+      "action_type": "AMEND",
+      "session_law_section": "35",
+      "page": 12,
+      "column": "right"
+    },
+    {
+      "affected_ors_section": "508.550",
+      "action_type": "AMEND",
+      "session_law_section": "37",
+      "page": 12,
+      "column": "right"
+    },
+    {
+      "affected_ors_section": "508.760",
+      "action_type": "AMEND",
+      "session_law_section": "39",
+      "page": 12,
+      "column": "right"
+    },
+    {
+      "affected_ors_section": "508.760",
+      "action_type": "AMEND",
+      "session_law_section": "41",
+      "page": 12,
+      "column": "right"
+    },
+    {
+      "affected_ors_section": "508.760",
+      "action_type": "AMEND",
+      "session_law_section": "43",
+      "page": 12,
+      "column": "right"
+    },
+    {
+      "affected_ors_section": "508.765",
+      "action_type": "AMEND",
+      "session_law_section": "45",
+      "page": 12,
+      "column": "right"
+    },
+    {
+      "affected_ors_section": "508.765",
+      "action_type": "AMEND",
+      "session_law_section": "47",
+      "page": 12,
+      "column": "right"
+    },
+    {
+      "affected_ors_section": "508.765",
+      "action_type": "AMEND",
+      "session_law_section": "49",
+      "page": 12,
+      "column": "right"
+    },
+    {
+      "affected_ors_section": "508.790",
+      "action_type": "AMEND",
+      "session_law_section": "51",
+      "page": 12,
+      "column": "right"
+    },
+    {
+      "affected_ors_section": "508.790",
+      "action_type": "AMEND",
+      "session_law_section": "53",
+      "page": 12,
+      "column": "right"
+    },
+    {
+      "affected_ors_section": "508.790",
+      "action_type": "AMEND",
+      "session_law_section": "55",
+      "page": 12,
+      "column": "right"
+    },
+    {
+      "affected_ors_section": "508.793",
+      "action_type": "AMEND",
+      "session_law_section": "57",
+      "page": 12,
+      "column": "right"
+    },
+    {
+      "affected_ors_section": "508.816",
+      "action_type": "AMEND",
+      "session_law_section": "59",
+      "page": 12,
+      "column": "right"
+    },
+    {
+      "affected_ors_section": "508.816",
+      "action_type": "AMEND",
+      "session_law_section": "61",
+      "page": 12,
+      "column": "right"
+    },
+    {
+      "affected_ors_section": "508.816",
+      "action_type": "AMEND",
+      "session_law_section": "63",
+      "page": 12,
+      "column": "right"
+    },
+    {
+      "affected_ors_section": "508.822",
+      "action_type": "AMEND",
+      "session_law_section": "65",
+      "page": 12,
+      "column": "right"
+    },
+    {
+      "affected_ors_section": "508.858",
+      "action_type": "AMEND",
+      "session_law_section": "67",
+      "page": 12,
+      "column": "right"
+    },
+    {
+      "affected_ors_section": "508.858",
+      "action_type": "AMEND",
+      "session_law_section": "69",
+      "page": 12,
+      "column": "right"
+    },
+    {
+      "affected_ors_section": "508.858",
+      "action_type": "AMEND",
+      "session_law_section": "71",
+      "page": 12,
+      "column": "right"
+    },
+    {
+      "affected_ors_section": "508.864",
+      "action_type": "AMEND",
+      "session_law_section": "73",
+      "page": 12,
+      "column": "right"
+    },
+    {
+      "affected_ors_section": "508.901",
+      "action_type": "AMEND",
+      "session_law_section": "75",
+      "page": 12,
+      "column": "right"
+    },
+    {
+      "affected_ors_section": "508.901",
+      "action_type": "AMEND",
+      "session_law_section": "77",
+      "page": 12,
+      "column": "right"
+    },
+    {
+      "affected_ors_section": "508.901",
+      "action_type": "AMEND",
+      "session_law_section": "79",
+      "page": 12,
+      "column": "right"
+    },
+    {
+      "affected_ors_section": "508.907",
+      "action_type": "AMEND",
+      "session_law_section": "81",
+      "page": 12,
+      "column": "right"
+    },
+    {
+      "affected_ors_section": "508.936",
+      "action_type": "AMEND",
+      "session_law_section": "83",
+      "page": 12,
+      "column": "right"
+    },
+    {
+      "affected_ors_section": "508.941",
+      "action_type": "AMEND",
+      "session_law_section": "85",
+      "page": 12,
+      "column": "right"
+    },
+    {
+      "affected_ors_section": "508.941",
+      "action_type": "AMEND",
+      "session_law_section": "87",
+      "page": 12,
+      "column": "right"
+    },
+    {
+      "affected_ors_section": "508.941",
+      "action_type": "AMEND",
+      "session_law_section": "89",
+      "page": 12,
+      "column": "right"
+    },
+    {
+      "affected_ors_section": "508.949",
+      "action_type": "AMEND",
+      "session_law_section": "91",
+      "page": 12,
+      "column": "right"
+    },
+    {
+      "affected_ors_section": "508.949",
+      "action_type": "AMEND",
+      "session_law_section": "93",
+      "page": 13,
+      "column": "left"
+    },
+    {
+      "affected_ors_section": "508.949",
+      "action_type": "AMEND",
+      "session_law_section": "95",
+      "page": 13,
+      "column": "left"
+    },
+    {
+      "affected_ors_section": "508.957",
+      "action_type": "AMEND",
+      "session_law_section": "97",
+      "page": 13,
+      "column": "left"
+    }
+  ]
+}

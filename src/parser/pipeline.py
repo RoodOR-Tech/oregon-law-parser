@@ -14,6 +14,19 @@ from .review import classify
 from ors.tools.ors_text import decode_markup, declared_charset
 
 
+def parse_document(record, data, year, cache_dir=None):
+    """The shared document parser for publication and independent validation."""
+    if record["kind"] == "chapter":
+        return parse_source(data, record["chapter_number"], year, record.get("columns", 2), cache_dir)
+    if data.startswith(b"%PDF"):
+        document = pdf_document(data, columns=record.get("columns", 2), cache_dir=cache_dir)
+    else:
+        markup, _ = decode_markup(data, declared_charset(data))
+        document = html_document(markup)
+    return parse_session(document, record["source_url"], record.get("session_year", year),
+                         record.get("special_session"), record.get("session_law_chapter"))
+
+
 def build(manifest, cache, output, log=lambda _: None):
     manifest = pin_manifest(manifest, cache)
     for source in manifest.get("provenance", []):
@@ -21,9 +34,10 @@ def build(manifest, cache, output, log=lambda _: None):
     year = manifest["edition_year"]
     tables = {name: [] for name in (
         "editions", "chapters", "sections", "amendments", "pending_changes", "sources",
-        "chapter_sources", "amendment_sources", "amendment_tokens", "section_notes",
+        "chapter_sources", "session_laws", "amendment_sources", "amendment_tokens", "section_notes",
         "pending_change_sources", "diagnostics", "build_metadata", "chapter_notes", "section_versions", "amendment_context", "diagnostic_reviews")}
     supplements = []
+    session_identities = set()
     for record in sorted(manifest["documents"], key=lambda r: (r["kind"], r["source_url"])):
         url = record["source_url"]
         data = cache.get(url, record.get("sha256"))
@@ -32,7 +46,7 @@ def build(manifest, cache, output, log=lambda _: None):
             number = str(record["chapter_number"])
             if not re.fullmatch(r"[1-9]\d{0,2}[A-Z]?", number):
                 raise ValueError(f"invalid chapter number: {number}")
-            parsed = parse_source(data, number, year, record.get("columns", 2), cache.root / 'extracted')
+            parsed = parse_document(record, data, year, cache.root / 'extracted')
             supplements.extend(parsed["identity"]["supplements"])
             tables["chapters"].append(dict(chapter_number=number, title=parsed["chapterName"], volume_number=record.get("volume_number"), edition_year=year))
             tables["chapter_sources"].append(dict(edition_year=year, chapter_number=number, source_url=url))
@@ -78,12 +92,15 @@ def build(manifest, cache, output, log=lambda _: None):
             for ordinal, text in enumerate(notices):
                 pending(text, None, ordinal)
         else:
-            if data.startswith(b"%PDF"):
-                document = pdf_document(data, columns=record.get("columns", 2), cache_dir=cache.root / 'extracted')
-            else:
-                markup, _ = decode_markup(data, declared_charset(data))
-                document = html_document(markup)
-            session = parse_session(document, url, record.get("session_year", year), record.get("special_session"))
+            session = parse_document(record, data, year, cache.root / 'extracted')
+            key = (session["session_year"], session["special_session"], session["session_law_chapter"])
+            if key in session_identities:
+                raise ValueError(f"duplicate printed session-law identity: {key}")
+            session_identities.add(key)
+            tables["session_laws"].append(dict(session_year=key[0], special_session=key[1],
+                session_law_chapter=key[2], bill_number=session["bill_number"], source_url=url,
+                clause_count=session["clause_count"], action_count=len(session["actions"]),
+                diagnostic_count=len(session["diagnostics"])))
             for action in session["actions"]:
                 tables['amendment_context'].append(dict(amendment_id=action['id'], condition_text=action.get('condition_text'), operative_text=action.get('operative_text', action['raw_diff_text'])))
                 tables["amendments"].append({k: action[k] for k in ("id", "bill_number", "session_year", "affected_ors_section", "action_type", "raw_diff_text")})
@@ -104,7 +121,7 @@ def build(manifest, cache, output, log=lambda _: None):
         source_url=manifest.get("source_url") or manifest["documents"][0]["source_url"], notes=json.dumps(notes, sort_keys=True)))
     # Foreign keys require sources and edition rows before their dependents.
     ordered = {k: tables[k] for k in ("editions", "sources", "chapters", "sections", "amendments", "pending_changes",
-        "chapter_sources", "amendment_sources", "amendment_tokens", "section_notes", "pending_change_sources", "diagnostics", "build_metadata", "chapter_notes", "section_versions", "amendment_context", "diagnostic_reviews")}
+        "chapter_sources", "session_laws", "amendment_sources", "amendment_tokens", "section_notes", "pending_change_sources", "diagnostics", "build_metadata", "chapter_notes", "section_versions", "amendment_context", "diagnostic_reviews")}
     for key, value in {"parser_version": __version__, "manifest": json.dumps(manifest, sort_keys=True),
                        "section_selection": "First printed version; alternate texts retained in section_versions. Not an as-of-date consolidation.",
                        "scope": manifest.get("scope", "manifest"), "review_required": str(bool(tables["diagnostics"])).lower()}.items():

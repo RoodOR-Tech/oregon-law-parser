@@ -44,8 +44,9 @@ jobs:
           python3 ../tools/acquire_gold_fixtures.py \
             --manifest ../validation-manifest.json \
             --repo-root .. \
-            --report ../validation-fixture-acquisition.json
-          jq -e '.valid == true and (.documents | length == 25) and ([.documents[].hashPinned] | all)' ../validation-fixture-acquisition.json >/dev/null
+            --report ../validation-fixture-acquisition.json \
+            --quarantine-dir ../validation-source-quarantine
+          jq -e '.valid == true and (.documents | length == 25) and ([.documents[] | (.hashPinned and .hashMatches)] | all)' ../validation-fixture-acquisition.json >/dev/null
 
       - name: Set up Haskell
         uses: haskell-actions/setup@v2
@@ -102,6 +103,15 @@ jobs:
           path: validation-fixture-acquisition.json
           if-no-files-found: warn
           retention-days: 90
+
+      - name: Upload quarantined public source revisions
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: unseen-source-integrity-evidence
+          path: validation-source-quarantine/
+          if-no-files-found: ignore
+          retention-days: 30
 
       - name: Upload unseen parser results
         if: always()
