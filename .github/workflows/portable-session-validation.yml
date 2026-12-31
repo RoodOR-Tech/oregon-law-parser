@@ -191,6 +191,42 @@ jobs:
             cat campaign-output/campaign-summary.md >> "$GITHUB_STEP_SUMMARY"
           fi
           exit "$status"
+      - name: Set up independent table comparison runtime
+        if: always() && !cancelled()
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+          cache: pip
+      - name: Install portable parser for source acquisition
+        if: always() && !cancelled()
+        run: python -m pip install -e .
+      - name: Stage independent annual A/R tables
+        if: always() && !cancelled()
+        env:
+          EXPECTED_YEARS: ${{ needs.roster.outputs.years }}
+        run: |
+          read -r first last <<< "$(python -c 'import os,json; y=json.loads(os.environ["EXPECTED_YEARS"]); print(min(y),max(y))')"
+          python tools/stage_portable_ar_sources.py --from-year "$first" --to-year "$last" --output campaign-output/ar-sources
+      - name: Compare direct act-section references against independent tables
+        if: always() && !cancelled()
+        run: |
+          status=0
+          python tools/compare_portable_ar_tables.py --ar-sources campaign-output/ar-sources \
+            --artifacts campaign-input --output campaign-output/ar-comparison || status=$?
+          if [[ -f campaign-output/ar-comparison/ar-comparison.json ]]; then
+            python - <<'PY' >> "$GITHUB_STEP_SUMMARY"
+          import json
+          from pathlib import Path
+          r = json.loads(Path("campaign-output/ar-comparison/ar-comparison.json").read_text())
+          print("\n## Independent annual A/R comparison\n")
+          print(f"- Direct table references: {r['reference_rows']}")
+          for k,v in sorted(r['statuses'].items()):
+              print(f"- {k}: {v}")
+          print(f"- All table lines accounted for: {r['all_normalized_without_unrecognized_lines']}")
+          print("- Machine reconciliation only; no legal certification claimed.")
+          PY
+          fi
+          exit "$status"
       - name: Upload campaign-wide report and review queue
         if: always()
         uses: actions/upload-artifact@v4

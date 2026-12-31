@@ -97,10 +97,23 @@ The dedicated staging workflow uses only the official Oregon Legislature
 publication filenames (including older variations) and preserves the exact downloaded bytes, digest,
 printed-identity check, page count, and refusal/failure status per year.
 Missing or ambiguous annual tables are not interpreted as zero references. The 2020 combined publication candidates are explicitly recorded and must pass printed identity and heading checks.
-The staged sources are **not normalized or independently reviewed yet**;
-no new expectations or certification claims are generated from acquisition
-alone. Future reconciliation must preserve repeated section references,
-ranges, conditional/overturned-veto provisions, and separate ADD evidence.
+Acquisition alone does not normalize or independently review the tables.
+The campaign runs a separate machine comparison of exact supported direct
+A/R rows against document summaries. Additions and range prefixes remain
+separate evidence; unrecognized rows, missing report chapters and reference
+differences stay visible and block a complete comparison. Older reports
+permit only unique-target comparisons; new reports support individual
+act-section references. Chapters with no direct table evidence are
+reported separately, not treated as independently verified. To replay
+this comparison offline using downloaded artifacts:
+
+```sh
+python tools/compare_portable_ar_tables.py --ar-sources ar-sources --artifacts validation-output --output ar-comparison
+```
+
+The table scope and each raw row retain their source digest and page/column
+location. Machine agreement is not legal certification, does not resolve
+conditions or dates, and does not compare full amendment text.
 The chapter 564 (2025) regression additionally compares all 48 direct
 act-section references with the pinned independent 2025 A/R table, pages
 12–13; it is a focused control, not a claim for the complete table.

@@ -1,0 +1,18 @@
+{
+  "schema_version": 1,
+  "purpose": "Public session-law sources identified by the independent A/R table cross-check. SHA-256 pins are from the completed regular-session validation artifact.",
+  "documents": [
+    {
+      "year": 2021,
+      "chapter": 108,
+      "source_url": "https://www.oregonlegislature.gov/bills_laws/lawsstatutes/2021orlaw0108.pdf",
+      "sha256": "f2dffef4c74013aa6ffc9c25c915882d4f4416a45e8af1b6d3c6dcc16fcf63cb"
+    },
+    {
+      "year": 2025,
+      "chapter": 432,
+      "source_url": "https://www.oregonlegislature.gov/bills_laws/lawsstatutes/2025orlaw0432.pdf",
+      "sha256": "7e83a5d5c8c50698ab6ec367ad9153a631d2288fba148821381fa4124595839c"
+    }
+  ]
+}

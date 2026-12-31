@@ -7,6 +7,7 @@ on:
       - '.github/workflows/portable-ar-staging.yml'
       - 'tools/stage_portable_ar_sources.py'
       - 'tools/test_stage_portable_ar_sources.py'
+      - 'operations/ar-review-chapter-evidence.json'
   workflow_dispatch:
 
 permissions:
@@ -28,6 +29,31 @@ jobs:
       - name: Acquire ten annual public reference tables
         run: |
           python tools/stage_portable_ar_sources.py --from-year 2016 --to-year 2025 --output ar-sources
+      - name: Acquire exact pinned chapter evidence for independent conflicts
+        if: always() && !cancelled()
+        run: |
+          python - <<'PYCODE'
+          import json
+          from pathlib import Path
+          from parser.cache import Cache, atomic_write, digest
+          rows = json.loads(Path("operations/ar-review-chapter-evidence.json").read_text())["documents"]
+          cache = Cache(".ors-cache/ar-chapters")
+          output = Path("ar-sources/chapter-evidence")
+          output.mkdir(parents=True, exist_ok=True)
+          failures = 0
+          for row in rows:
+              try:
+                  data = cache.get(row["source_url"], row["sha256"])
+                  if not data.startswith(b"%PDF") or digest(data) != row["sha256"]:
+                      raise ValueError("pinned chapter source failed integrity check")
+                  atomic_write(output / (row["sha256"] + ".pdf"), data)
+                  row["status"] = "acquired"
+              except Exception as error:
+                  row.update(status="failed", error=str(error))
+                  failures += 1
+          atomic_write(output / "manifest.json", json.dumps(rows, indent=2).encode())
+          raise SystemExit(bool(failures))
+          PYCODE
       - name: Preserve acquired bytes and source identity report
         if: always()
         uses: actions/upload-artifact@v4
