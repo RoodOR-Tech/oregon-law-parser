@@ -4,7 +4,7 @@ import re
 from .cache import digest
 
 ORS = r"\d{1,3}[A-Z]?\.\d{3,4}(?!\d)"
-CLAUSE = re.compile(r"(?mi)^\s*SECTION\s+(\d+[a-zA-Z]?)\s*\.\s*")
+CLAUSE = re.compile(r"(?m)^\s*SECTION\s+(\d+[a-zA-Z]?)\s*\.\s*")
 LEXEME = re.compile(r"\w+(?:['’]\w+)*|[^\w\s]", re.UNICODE)
 
 
@@ -114,8 +114,10 @@ def parse_session(doc, source_url, expected_year=None, special_session=None, exp
         if conditional:
             condition_text = conditional[0].strip().rstrip(',')
             candidate = content.slice(conditional.end())
-            replacement = re.match(r'section\s+.+?\bis\s+repealed\s+and\s+(?=ORS\s)', candidate.text, re.S)
+            replacement = re.match(r'sections?\s+.+?\b(?:is|are)\s+repealed\s+and\s+(?=ORS\s)', candidate.text, re.S | re.I)
             if replacement:
+                diagnostics.append(dict(clause=clause[1], reason="conditional preceding session-law repeal",
+                                        text=re.sub(r'\s+', ' ', replacement[0])))
                 candidate = candidate.slice(replacement.end())
             if re.match(r'ORS\s', candidate.text):
                 content = candidate
@@ -138,6 +140,13 @@ def parse_session(doc, source_url, expected_year=None, special_session=None, exp
             body_start = marker.end()
         elif repeal:
             target_text = repeal[1]
+            # A plainly delimited act-section repeal must not suppress the
+            # preceding directly identified ORS list. Retain the rest for review.
+            mixed = re.search(r"\band\s+(?=sections?\s+\d)", target_text, re.I)
+            if mixed:
+                diagnostics.append(dict(clause=clause[1], reason="mixed repeal includes session-law provisions",
+                                        text=prefix))
+                target_text = target_text[:mixed.start()].rstrip(", ")
             # Do not expand ranges by inventing non-existent ORS section numbers.
             if re.search(r"\bto\b", target_text, re.I):
                 diagnostics.append({"clause": clause[1], "reason": "repeal range requires an edition roster", "text": prefix})
@@ -171,9 +180,22 @@ def parse_session(doc, source_url, expected_year=None, special_session=None, exp
                     numbers = []
                     for part in re.split(r",\s*|\s+and\s+", membership[1]):
                         part = part.strip()
-                        span = re.fullmatch(r"(\d+)\s+to\s+(\d+)", part)
+                        span = re.fullmatch(r"(\d+[A-Za-z]?)\s+to\s+(\d+[A-Za-z]?)", part)
                         if span:
-                            numbers.extend(str(n) for n in range(int(span[1]), int(span[2]) + 1))
+                            # Use the actual printed operative-section roster
+                            # for ranges, including lettered section numbers.
+                            ordered = list(clause_bodies)
+                            if span[1] not in ordered or span[2] not in ordered:
+                                raise ValueError(f"ADD range endpoint missing: {part}")
+                            begin, end = ordered.index(span[1]), ordered.index(span[2])
+                            if end < begin:
+                                raise ValueError(f"ADD section range out of order: {part}")
+                            members = ordered[begin:end+1]
+                            first_int = int(re.match(r"\d+", span[1])[0]) + int(span[1][-1].isalpha())
+                            last_int = int(re.match(r"\d+", span[2])[0])
+                            if any(str(n) not in members for n in range(first_int, last_int + 1)):
+                                raise ValueError(f"ADD range missing numeric section: {part}")
+                            numbers.extend(members)
                         elif re.fullmatch(r"\d+[a-zA-Z]?", part):
                             numbers.append(part)
                         else:

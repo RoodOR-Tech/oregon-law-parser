@@ -1,5 +1,6 @@
 """Offline regression coverage for parser fidelity and resumable batch validation."""
 import json
+from contextlib import closing
 import sqlite3
 import tempfile
 import unittest
@@ -52,6 +53,27 @@ class BatchValidationTests(unittest.TestCase):
         self.assertEqual(len(report["duplicate_identities"]), 1)
         self.assertFalse(report["operational_gate_passed"])
 
+    def test_lettered_add_range_and_mixed_repeal(self):
+        doc = html_document("<p>OREGON LAWS 2023 Chap. 12</p><p>HB 2001</p>"
+                            "<p>SECTION 1. Sections 4 to 5a of this 2023 Act are added to and made a part of ORS chapter 161.</p>"
+                            "<p>SECTION 2. ORS 87.059 and 701.144 and section 73, chapter 630, Oregon Laws 2011, are repealed.</p>"
+                            "<p>SECTION 4. New body.</p><p>SECTION 4a. New body.</p>"
+                            "<p>SECTION 5. New body.</p><p>SECTION 5a. New body.</p>")
+        result = parse_session(doc, "fixture", 2023)
+        self.assertEqual([a["session_law_section"] for a in result["actions"] if a["action_type"] == "ADD"],
+                         ["4", "4a", "5", "5a"])
+        self.assertEqual([a["affected_ors_section"] for a in result["actions"] if a["action_type"] == "REPEAL"],
+                         ["87.059", "701.144"])
+        self.assertEqual(result["diagnostics"][0]["reason"], "mixed repeal includes session-law provisions")
+
+    def test_title_case_form_heading_does_not_become_operative_section(self):
+        doc = html_document("<p>OREGON LAWS 2023 Chap. 12</p><p>HB 2001</p>"
+                            "<p>SECTION 1. ORS 161.005 is amended to read:</p>"
+                            "<p>161.005. Use the following form:</p><p>Section 1. Form heading.</p>")
+        result = parse_session(doc, "fixture", 2023)
+        self.assertEqual(result["clause_count"], 1)
+        self.assertIn("Section 1. Form heading.", result["actions"][0]["raw_diff_text"])
+
     def test_visible_hyphen_preserved(self):
         self.assertIn("cost-effective", html_document("<p>cost-<br>effective</p>").text)
         self.assertIn("repealed", html_document("<p>re-<br>pealed</p>").text)
@@ -62,7 +84,7 @@ class BatchValidationTests(unittest.TestCase):
         path = self.root / "db.sqlite"
         report = build(manifest, self.cache, path)
         self.assertEqual(report["row_counts"]["session_laws"], 1)
-        with sqlite3.connect(path) as db:
+        with closing(sqlite3.connect(path)) as db:
             self.assertEqual(db.execute("SELECT session_year,session_law_chapter,action_count FROM session_laws").fetchall(), [(2023, 12, 0)])
         manifest["documents"].append(self.law("duplicate.html"))
         with self.assertRaisesRegex(ValueError, "duplicate printed session-law"):

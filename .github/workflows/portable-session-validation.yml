@@ -66,6 +66,35 @@ jobs:
         env:
           SESSION_YEAR: ${{ matrix.year }}
         run: python -m parser.cli validate --from-year "$SESSION_YEAR" --to-year "$SESSION_YEAR" --output "validation-output/$SESSION_YEAR"
+      - name: Preserve public source evidence for failed and review documents
+        if: always()
+        env:
+          SESSION_YEAR: ${{ matrix.year }}
+        run: |
+          python - <<'PY'
+          import hashlib, json, os
+          from pathlib import Path
+          output = Path("validation-output") / os.environ["SESSION_YEAR"]
+          evidence = output / "evidence"
+          evidence.mkdir(parents=True, exist_ok=True)
+          rows = []
+          for checkpoint in output.glob("*/documents/*.json"):
+              item = json.loads(checkpoint.read_text())
+              if item.get("status") not in ("parse_failed", "review_required", "expectation_mismatch"):
+                  continue
+              sha = item.get("sha256")
+              if not sha or len(sha) != 64:
+                  continue
+              source = Path(".ors-cache/objects") / sha
+              if source.is_file():
+                  data = source.read_bytes()
+                  if hashlib.sha256(data).hexdigest() != sha:
+                      raise SystemExit("Source evidence cache hash mismatch")
+                  (evidence / (sha + (".pdf" if data.startswith(b"%PDF") else ".html"))).write_bytes(data)
+                  rows.append({"source_url": item["record"]["source_url"], "sha256": sha,
+                               "status": item["status"]})
+          (evidence / "source-manifest.json").write_text(json.dumps(rows, indent=2))
+          PY
       - uses: actions/upload-artifact@v4
         if: always()
         with:

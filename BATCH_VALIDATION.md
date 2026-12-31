@@ -41,8 +41,8 @@ rather than being silently substituted. No external account or logs are needed.
 The **Portable session validation** GitHub Actions workflow runs the 2016
 baseline when the workflow file changes in a pull request and offers a manual
 year-based matrix after it is present on the default branch. Its dispatch
-default is the 2016 baseline; it uploads the reports even when the review gate
-fails. Use the local runner for persistent raw-source cache and checkpoint reuse.
+default is the 2016 baseline; it uploads the reports and available hash-verified public source bytes for
+failed/review-required documents even when the review gate fails. Use the local runner for persistent raw-source cache and checkpoint reuse.
 
 ## Independent reviewed controls
 
