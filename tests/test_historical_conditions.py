@@ -144,6 +144,21 @@ class HistoricalConditionsTests(unittest.TestCase):
         self.assertTrue(((set(str(n) for n in range(1,44)) - {"16"}) | {"19a", "26a"}) <= adds)
         self.assertNotIn("16", adds)
 
+    def test_independent_table_detected_previously_missed_clean_amendment(self):
+        # 2021 ch. 108 was marked parsed with six actions before the
+        # full-width table-boundary fix. The published 2021 A/R table,
+        # page 13, lists all seven direct references, including section 2.
+        result = self.fixture(2021, 108, "f2dffef4c74013aa6ffc9c25c915882d4f4416a45e8af1b6d3c6dcc16fcf63cb")
+        self.assertEqual(result["bill_number"], "HB 2062")
+        self.assertEqual(result["clause_count"], 9)
+        self.assertEqual([(a["session_law_section"], a["action_type"], a["affected_ors_section"])
+                          for a in result["actions"]],
+                         [("1", "AMEND", "469.229"), ("2", "AMEND", "469.233"),
+                          ("3", "AMEND", "469.238"), ("4", "AMEND", "469.239"),
+                          ("5", "AMEND", "469.255"), ("6", "AMEND", "469.261"),
+                          ("7", "REPEAL", "469.235")])
+        self.assertEqual(result["diagnostics"], [])
+
     def test_full_width_heading_with_space_at_gutter_between_rules(self):
         def glyphs(text, x, y, width=4):
             return [dict(text=c, x0=x+i*width, x1=x+(i+1)*width, top=y, bottom=y+8)

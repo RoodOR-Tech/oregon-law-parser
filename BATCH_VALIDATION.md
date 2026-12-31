@@ -117,6 +117,20 @@ conditions or dates, and does not compare full amendment text.
 The chapter 564 (2025) regression additionally compares all 48 direct
 act-section references with the pinned independent 2025 A/R table, pages
 12–13; it is a focused control, not a claim for the complete table.
+The 2021 chapter 108 source is also pinned as a regression: the independent
+table exposed a previously silent missing amendment to ORS 469.233; the
+corrected extraction restores all seven references.
+
+A table difference is a review lead, not authorization to discard an action.
+For example, the pinned 2025 chapter 432 source contains explicit amendments
+even though that chapter has no direct rows in the staged 2025 table. Retain
+those actions. Conditional references to an existing same-act repeal may
+also need separate treatment from the direct repeal itself; the current
+comparison preserves both pending a reviewed semantic distinction.
+The focused follow-up source manifest is
+`operations/ar-review-chapter-evidence.json`; its hashes come from the
+completed campaign, so later evidence acquisition cannot substitute bytes.
+
 
 ## Resume and review
 

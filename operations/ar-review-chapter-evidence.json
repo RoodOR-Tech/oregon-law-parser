@@ -13,6 +13,36 @@
       "chapter": 432,
       "source_url": "https://www.oregonlegislature.gov/bills_laws/lawsstatutes/2025orlaw0432.pdf",
       "sha256": "7e83a5d5c8c50698ab6ec367ad9153a631d2288fba148821381fa4124595839c"
+    },
+    {
+      "year": 2017,
+      "chapter": 20,
+      "source_url": "https://www.oregonlegislature.gov/bills_laws/lawsstatutes/2017orlaw0020.pdf",
+      "sha256": "9a6c431e965ceb7d7a390573dadbe14c4c9c2b484322af2e11dfc5650d720716"
+    },
+    {
+      "year": 2018,
+      "chapter": 76,
+      "source_url": "https://www.oregonlegislature.gov/bills_laws/lawsstatutes/2018orlaw0076.pdf",
+      "sha256": "12cbdbf18c40b65f8c799d5ed73db5f81f62917a82719be1b2793a0a69161c48"
+    },
+    {
+      "year": 2023,
+      "chapter": 290,
+      "source_url": "https://www.oregonlegislature.gov/bills_laws/lawsstatutes/2023orlaw0290.pdf",
+      "sha256": "49bf70a22fedafaee01042bf122810d138967321f00a8907ca08e38af85703ca"
+    },
+    {
+      "year": 2025,
+      "chapter": 557,
+      "source_url": "https://www.oregonlegislature.gov/bills_laws/lawsstatutes/2025orlaw0557.pdf",
+      "sha256": "beeb85cc29973075df8c4cf7566dcdd9dbf38a5307db3cdc43d8fc68d06a64a1"
+    },
+    {
+      "year": 2025,
+      "chapter": 559,
+      "source_url": "https://www.oregonlegislature.gov/bills_laws/lawsstatutes/2025orlaw0559.pdf",
+      "sha256": "bec6bd39ffcff55f380fa0fb83790eee2571c8eec1b0a9ad78e6e22b98aa39bd"
     }
   ]
 }
