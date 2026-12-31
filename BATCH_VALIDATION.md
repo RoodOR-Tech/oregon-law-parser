@@ -205,3 +205,77 @@ under their actual digest. CI uploads this evidence separately. Existing
 mismatched local fixtures are left untouched; reacquire original matching
 bytes or independently re-review revised source before updating a corpus.
 The expected labels and pinned hashes have not been changed.
+
+
+## First full ten-year campaign: interim findings
+
+Actions run [53013508274](https://github.com/RoodOR-Tech/oregon-law-parser/actions/runs/53013508274)
+at commit `249bbebd` has reported nine of the ten planned years at the time of
+this review. 2025 is still running. Historic operational results on that commit:
+
+| Year | Planned/acquired | Parsed | Review-required | Parse failure |
+| --- | ---: | ---: | ---: | ---: |
+| 2016 | 124 | 124 | 12 | 0 |
+| 2017 | 750 | 750 | 29 | 0 |
+| 2018 | 122 | 122 | 4 | 0 |
+| 2019 | 701 | 700 | 40 | 1 |
+| 2020 | 3 | 3 | 0 | 0 |
+| 2021 | 682 | 679 | 39 | 3 |
+| 2022 | 119 | 119 | 11 | 0 |
+| 2023 | 615 | 614 | 24 | 1 |
+| 2024 | 115 | 115 | 10 | 0 |
+| **Total** | **3,231** | **3,226** | **169** | **5** |
+
+The 2017 transient acquisition failure was recovered. All five newly observed
+parse failures have source-pinned offline regression coverage and now parse
+locally: 2019 chapter 43 (codified compact), 2021 chapters 1 and 2 (initiative
+mastheads), 2021 chapter 681 (express deletion note preceding a unit caption),
+and 2023 chapter 1 (initiative preamble). The compact remains within a single
+amendment replacement. Initiative scope stays in review where not established;
+proclamation qualifications are retained as publication evidence, not a
+determination of current legal effect.
+
+Additional source-confirmed direct action recovery: 20 action rows in ten
+previously review-required documents, including mutually exclusive and jointly
+conditioned bill versions, an expressly printed date, mixed act/ORS repeals,
+and direct amendments introduced by "as follows". Conditions are preserved,
+not resolved. The full set of 174 available hash-verified public source PDFs
+from these nine years was replayed locally: five structural failures recovered,
+ten previously flagged summaries changed with additional actions, 159
+previously flagged summaries identical, and no previously extracted direct
+targets or action counts lost. The strict review gate is still open.
+
+The following new, public-source fixtures pin the exact PDF bytes
+identified in the live run. Additional 2021 mixed-instruction examples are
+covered by focused grammar tests and the captured run evidence.
+
+| Fixture | SHA-256 |
+| --- | --- |
+| 2017orlaw0297.pdf | 585237db8d380e1fb3344f48cfa2b8c59f08763244b727499f70ebcb2b64eac2 |
+| 2019orlaw0043.pdf | d57db9f3cccecc8d14a2d49e654c4a92aab103f88ad7a1ac9437bc385a7f1428 |
+| 2019orlaw0421.pdf | a34d1eb5ee544e988ecd4af72cf05d0ecd5cb859498e3cc08f255d0bcd5ecb4e |
+| 2019orlaw0507.pdf | aacb611de75a91b8ef2b4d89461fb004b26248e6a248431d60ec014d9e457399 |
+| 2021orlaw0001.pdf | c33c65a8447d552f2d4ffec4b2b26df150f0ba60b3f0ca45ac7440672db11172 |
+| 2021orlaw0002.pdf | fac840c4c8fd3d62b67d734d58f8248401b00e071d10d6d45911880840b92297 |
+| 2021orlaw0681.pdf | bf35a401bc46e0e62e7da5cb672689a093414d252c3f64cf486c3fd0171c1dda |
+| 2023orlaw0001.pdf | 39b3be0f14dd587a8ae885cd60b5cd34a5a106390548b448503abe3051222e5d |
+
+## Campaign-level report
+
+The final job of the portable validation workflow collects all annual
+document reports, reconciles counts against the operational plans, requires a
+consistent parser/runtime fingerprint and builds `portable-campaign-summary`.
+The artifact contains `campaign-report.json` (including the complete unresolved
+queue and source hashes) and `campaign-summary.md`. The latter is also the
+GitHub Actions job summary. Missing, inconsistent, or failed annual reports
+cannot produce an all-years pass. This job runs even if the annual review
+gate fails. The existing long-running matrix is not cancelled by the next push.
+
+To build the same summary offline from downloaded artifacts:
+
+```sh
+python tools/summarize_portable_campaign.py --artifacts campaign-input --years '[2016,2017,2018,2019,2020,2021,2022,2023,2024,2025]' --output campaign-output
+```
+
+An operational pass is not a legal recall/precision certification. The
+reviewed gold/unseen source integrity gates remain unchanged.

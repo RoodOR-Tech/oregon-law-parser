@@ -23,7 +23,7 @@ def classify(row):
         return dict(category='incidental_repeal_reference', disposition='expected_scope',
                     explanation='Continuity, severability, or reporting language mentions repeal without directing an ORS repeal.')
     # Only inspect the operative instruction before replacement text begins.
-    instruction = text.split('amended to read:', 1)[0]
+    instruction = re.split(r'amended (?:to read|as follows):', text, maxsplit=1, flags=re.I)[0]
     instruction = re.sub(r'^If (?:House|Senate) Bill \d+ becomes law,\s*', '', instruction)
     instruction = re.sub(r'^(?:Repeals\.\s*)?\(\d+\)\s*', '', instruction)
     if re.match(r'Sections?\s+\d', instruction, re.I) and not re.search(r'\band ORS\s+\d', instruction):

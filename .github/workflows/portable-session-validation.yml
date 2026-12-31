@@ -159,3 +159,34 @@ jobs:
           path: validation-output/${{ matrix.year }}/
           if-no-files-found: warn
           retention-days: 90
+
+  campaign:
+    if: always() && needs.roster.result == 'success'
+    needs: [roster, validate]
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Download completed session artifacts
+        uses: actions/download-artifact@v4
+        with:
+          pattern: portable-validation-*
+          path: campaign-input
+      - name: Summarize all planned sessions and unresolved documents
+        if: always()
+        env:
+          EXPECTED_YEARS: ${{ needs.roster.outputs.years }}
+        run: |
+          status=0
+          python tools/summarize_portable_campaign.py --artifacts campaign-input --years "$EXPECTED_YEARS" --output campaign-output || status=$?
+          if [[ -f campaign-output/campaign-summary.md ]]; then
+            cat campaign-output/campaign-summary.md >> "$GITHUB_STEP_SUMMARY"
+          fi
+          exit "$status"
+      - name: Upload campaign-wide report and review queue
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: portable-campaign-summary
+          path: campaign-output/
+          if-no-files-found: error
+          retention-days: 90

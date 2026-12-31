@@ -45,15 +45,17 @@ def token_stream(doc):
 
 
 def operative_clauses(text):
-    """Separate the act's operative roster from a ratified embedded compact.
+    """Distinguish nested compact headings from operative act sections.
 
-    An interstate compact may have its own uppercase, numbered headings.
-    Only recognize a nested roster when an explicit opening, matching title,
-    consecutive internal headings and an explicit outer ratification bound it.
-    Ambiguous duplicate numbers remain hard failures in parse_session.
+    The source may ratify a compact in a new act section or amend an
+    existing ORS provision containing that compact. In the latter case the
+    replacement text must remain attached to its outer AMEND action.
+    Require matching titles and consecutive internal captions, plus an
+    explicit ratification or printed opening/closing rules. Ambiguous
+    duplicate numbering remains a hard failure in parse_session.
     """
     candidates = list(CLAUSE.finditer(text))
-    clauses, embedded = [], set()
+    clauses, ratified = [], set()
     i = 0
     while i < len(candidates):
         outer = candidates[i]
@@ -62,14 +64,20 @@ def operative_clauses(text):
             i += 1
             continue
         next_clause = candidates[i + 1]
+        before = text[outer.end():next_clause.start()]
         opening = re.fullmatch(
-            r'The provisions of the (.+? Compact) are as follows:\s+([A-Z][A-Z \n-]+COMPACT)\s*',
-            text[outer.end():next_clause.start()], re.S)
-        if not opening or ' '.join(opening[1].upper().split()) != ' '.join(opening[2].split()):
+            r'The provisions of the (?P<name>.+? Compact) are as follows:\s+(?P<title>[A-Z][A-Z \n-]+COMPACT)\s*',
+            before, re.S)
+        replacement = re.fullmatch(
+            rf'ORS\s+(?P<target>{ORS})\s+is\s+amended\s+(?:to\s+read|as\s+follows)\s*:\s*(?P=target)\.\s+'
+            r'The provisions of the (?P<name>.+? Compact) are as follows:\s+_{10,}\s+'
+            r'(?P<title>[A-Z][A-Z \n-]+COMPACT)\s*',
+            before, re.S)
+        match = opening or replacement
+        if not match or ' '.join(match['name'].upper().split()) != ' '.join(match['title'].split()):
             i += 1
             continue
-        # Require a new internal roster beginning at 1. Internal headings
-        # are captions, not instructions such as "ORS ... is amended ...".
+        # Internal headings are captions, not direct ORS instructions.
         j = i + 1
         while j < len(candidates):
             candidate = candidates[j]
@@ -82,18 +90,72 @@ def operative_clauses(text):
             i += 1
             continue
         closing = candidates[j]
-        end = candidates[j + 1].start() if j + 1 < len(candidates) else len(text)
-        ratification = ' '.join(text[closing.end():end].split())
-        compact = re.escape(' '.join(opening[1].split()))
-        if (closing[1] == str(int(outer[1]) + 1)
-                and re.fullmatch(r'The Legislative Assembly of the State of Oregon hereby ratifies the '
-                                 + compact + r' set forth in section ' + outer[1]
-                                 + r' of this \d{4} Act\.', ratification, re.I)):
-            embedded.add(outer[1])
-            i = j
-        else:
+        if closing[1] != str(int(outer[1]) + 1):
             i += 1
-    return clauses, embedded
+            continue
+        if replacement and re.search(r'(?m)^_{10,}\s*\Z',
+                                     text[candidates[j-1].end():closing.start()]):
+            # Skip the inner markers, not the body of the outer amendment.
+            i = j
+            continue
+        if opening:
+            end = candidates[j + 1].start() if j + 1 < len(candidates) else len(text)
+            ratification = ' '.join(text[closing.end():end].split())
+            compact = re.escape(' '.join(opening['name'].split()))
+            if re.fullmatch(r'The Legislative Assembly of the State of Oregon hereby ratifies the '
+                            + compact + r' set forth in section ' + outer[1]
+                            + r' of this \d{4} Act\.', ratification, re.I):
+                ratified.add(outer[1])
+                i = j
+                continue
+        i += 1
+    return clauses, ratified
+
+
+BILL_REF = r'(?:House|Senate)\s+Bill\s+\d+'
+BILL_PREDICATE = BILL_REF + r'\s+(?:becomes\s+law|does\s+not\s+become\s+law)'
+BILL_CONDITION = (r'(?:' + BILL_PREDICATE + r'(?:\s+(?:and|or)\s+' + BILL_PREDICATE + r')*'
+                  r'|both\s+' + BILL_REF + r'\s+and\s+' + BILL_REF + r'\s+become\s+law)')
+
+
+ACT_SECTION_CITATION = (
+    r'Section\s+\d+[A-Za-z]?(?:\s+of\s+this\s+\d{4}\s+Act|'
+    r',\s*chapter\s+\d+,\s*Oregon\s+Laws\s+\d{4}'
+    r'(?:\s+\(Enrolled\s+(?:House|Sen-?ate)\s+Bill\s+\d+\))?)'
+    r'(?:\s+\(amending\s+ORS\s+' + ORS + r'\))?'
+)
+
+
+def enactment_condition(text, year):
+    """Recognize bounded printed conditions, without resolving their truth."""
+    ordinary = re.match(r'\s*If\s+' + BILL_CONDITION + r',\s*', text)
+    if ordinary:
+        return ordinary
+    cross_bill = re.match(
+        r'\s*Notwithstanding\s+section\s+\d+[a-z]?,\s+chapter\s+\d+,\s+Oregon\s+Laws\s+\d{4}\s+'
+        r'\(Enrolled\s+(?:House|Senate)\s+Bill\s+\d+\)\s+\(amending\s+ORS\s+' + ORS
+        + r'\),\s+if\s+' + BILL_CONDITION + r',\s*', text)
+    if cross_bill:
+        return cross_bill
+    # The plural cross-bill form prints an amending citation after each
+    # section number, followed by the chapter and enactment contingency.
+    section_reference = r'\d+[A-Za-z]?\s+\(amending\s+(?:ORS\s+)?' + ORS + r'\)'
+    cross_bill_multiple = re.match(
+        r'\s*Notwithstanding\s+sections\s+' + section_reference
+        + r'(?:,\s*(?:and\s+)?' + section_reference + r'|\s+and\s+' + section_reference + r')+'
+        r',\s*chapter\s+(?:\d+|\[In\s+committee\s+upon\s+adjourn-?ment\]),'
+        r'\s*Oregon\s+Laws\s+\d{4}\s+\(Enrolled\s+(?:House|Sen-?ate)\s+Bill\s+\d+\),'
+        r'\s*if\s+' + BILL_CONDITION + r',\s*', text)
+    if cross_bill_multiple:
+        return cross_bill_multiple
+
+    # An amendment may become operative only if a provision of the same act
+    # is repealed by another section, on a specifically printed date.
+    return re.match(
+        rf'\s*If\s+section\s+\d+[a-z]?\s+of\s+this\s+{year}\s+Act\s+is\s+repealed\s+'
+        rf'by\s+section\s+\d+[a-z]?\s+of\s+this\s+{year}\s+Act,\s*'
+        r'on\s+(?:January|February|March|April|May|June|July|August|September|October|November|December)'
+        r'\s+\d{1,2},\s+\d{4},\s*', text)
 
 
 def section_order(number):
@@ -117,7 +179,8 @@ def documented_deleted_sections(clause_bodies):
             continue
         note = re.search(
             r"(?m)^\s*(NOTE:\s+Section\s+(\d+[A-Za-z]?)\s+was\s+deleted\s+by\s+amendment\.\s+"
-            r"Subsequent\s+sections\s+were\s+not\s+renumbered\.)\s*\Z",
+            r"Subsequent\s+sections\s+were\s+not\s+renumbered\.)"
+            r"(?:\s+\([A-Z][A-Za-z’' &/-]+\))?\s*\Z",
             clause_bodies[number].text)
         if not note:
             continue
@@ -134,7 +197,7 @@ def parse_session(doc, source_url, expected_year=None, special_session=None, exp
     # Some voter-enacted measures identify the ballot number only in the
     # official proclamation footer, not the legislative masthead. Their title
     # may name an ORS chapter, which is not the printed session-law chapter.
-    initiative_intro = re.search(r'(?m)^The people of the State of Oregon adopt this ACT\b', text)
+    initiative_intro = re.search(r'(?m)^(?:The people of the State of Oregon adopt this ACT\b|AN ACT[ \t]*$|PREAMBLE[ \t]*$)', text)
     initiative_footer = re.search(
         r'(?m)^The Act set forth above \(Ballot Measure No\.\s*(\d+)\)\s+was\s+pro-?posed\s+'
         r'by initiative petition and was approved by the voters\b', text)
@@ -177,9 +240,13 @@ def parse_session(doc, source_url, expected_year=None, special_session=None, exp
     chapter = chapter_numbers.pop()
     if expected_chapter is not None and chapter != expected_chapter:
         raise ValueError(f"session chapter mismatch: printed {chapter} != expected {expected_chapter}: {source_url}")
+    publication_note = None
     if initiative:
         bill_number = f"Ballot Measure {initiative_footer[1]}"
         # The proclamation is publication metadata, never enacted text.
+        # Preserve the publication's qualification separately; it is not
+        # a determination of present enforceability or effective status.
+        publication_note = " ".join(text[initiative_footer.start():].split())
         text = text[:initiative_footer.start()]
         clauses = list(INITIATIVE_CLAUSE.finditer(text, initiative_intro.end()))
         embedded_compacts = set()
@@ -212,7 +279,8 @@ def parse_session(doc, source_url, expected_year=None, special_session=None, exp
     actions, diagnostics = [], []
     if initiative and not whole_act_addition:
         diagnostics.append(dict(clause=clauses[0][1], reason='voter-enacted initiative scope requires review',
-                                text=" ".join(text[initiative_intro.start():clauses[0].start()].split())))
+                                text=" ".join(text[initiative_intro.start():clauses[0].start()].split()),
+                                publication_note=publication_note))
     for i, clause in enumerate(clauses):
         end = clauses[i+1].start() if i+1 < len(clauses) else len(text)
         content = doc.slice(clause.end(), end)
@@ -242,9 +310,7 @@ def parse_session(doc, source_url, expected_year=None, special_session=None, exp
         condition_text = None
         # Only recognize a leading enactment contingency, never an incidental
         # ORS citation inside the replacement body. Keep the entire instruction.
-        conditional = re.match(r'\s*If\s+(?:House|Senate)\s+Bill\s+\d+\s+becomes\s+law,\s*', content.text)
-        if conditional is None:
-            conditional = re.match(r'\s*Notwithstanding\s+section\s+\d+[a-z]?,\s+chapter\s+\d+,\s+Oregon\s+Laws\s+\d{4}\s+\(Enrolled\s+(?:House|Senate)\s+Bill\s+\d+\)\s+\(amending\s+ORS\s+' + ORS + r'\),\s+if\s+(?:House|Senate)\s+Bill\s+\d+\s+becomes\s+law,\s*', content.text)
+        conditional = enactment_condition(content.text, year)
         if conditional:
             condition_text = conditional[0].strip().rstrip(',')
             candidate = content.slice(conditional.end())
@@ -256,6 +322,27 @@ def parse_session(doc, source_url, expected_year=None, special_session=None, exp
             if re.match(r'ORS\s', candidate.text):
                 content = candidate
                 prefix = re.sub(r'\s+', ' ', content.text).strip()
+        if not conditional:
+            # A directly identified act provision can be repealed before
+            # the same clause directs an ORS amendment or repeal. Strip
+            # only an explicit citation and preserve the original evidence.
+            preceding = re.match(ACT_SECTION_CITATION + r',?\s+is\s+repealed\s+and\s+(?=ORS\s)',
+                                 content.text, re.I)
+            if preceding:
+                diagnostics.append(dict(clause=clause[1], reason='preceding session-law repeal',
+                                        text=' '.join(preceding[0].split())))
+                content = content.slice(preceding.end())
+                prefix = re.sub(r"\s+", " ", content.text).strip()
+            else:
+                reverse_mixed = re.match(ACT_SECTION_CITATION + r',?\s+and\s+(?=ORS\s)',
+                                        content.text, re.I)
+                if reverse_mixed:
+                    candidate = content.slice(reverse_mixed.end())
+                    if re.match(r'ORS\s+.+?\s+are\s+repealed\b', candidate.text, re.S):
+                        diagnostics.append(dict(clause=clause[1], reason='mixed repeal includes session-law provisions',
+                                                text=prefix))
+                        content = candidate
+                        prefix = re.sub(r"\s+", " ", content.text).strip()
         # Numbered repeal instructions may mix a direct ORS repeal with the
         # sunset of a provision in this Act. Retain the latter for review.
         numbered = re.match(r'\s*\(1\)\s*(ORS\s+.+?\s+(?:is|are)\s+repealed\.)', content.text, re.S)
@@ -266,11 +353,11 @@ def parse_session(doc, source_url, expected_year=None, special_session=None, exp
             content = content.slice(numbered.start(1), numbered.end(1))
             prefix = re.sub(r'\s+', ' ', content.text).strip()
         action, targets, body_start = None, [], 0
-        amend = re.match(rf"ORS\s+({ORS})(?:,.*?)?\s+is\s+amended\s+to\s+read\s*:", prefix, re.I)
-        repeal = re.match(r"(?:Repeals\.\s*)?ORS\s+(.+?)\s+(?:is|are)\s+repealed\b", prefix, re.I)
+        amend = re.match(rf"ORS\s+({ORS})(?:,.*?)?\s+is\s+amended\s+(?:to\s+read|as\s+follows)\s*:", prefix, re.I)
+        repeal = re.match(r"(?:Repeals?\.\s*)?ORS\s+(.+?)\s+(?:is|are)\s+repealed\b", prefix, re.I)
         if amend:
             action, targets = "AMEND", [amend[1].upper()]
-            marker = re.search(r"amended\s+to\s+read\s*:", content.text, re.I)
+            marker = re.search(r"amended\s+(?:to\s+read|as\s+follows)\s*:", content.text, re.I)
             body_start = marker.end()
         elif repeal:
             target_text = repeal[1]
@@ -344,7 +431,7 @@ def parse_session(doc, source_url, expected_year=None, special_session=None, exp
                         added_body = clause_bodies[added_number]
                         # A series-membership clause can include provisions that
                         # amend existing ORS; those already have direct actions.
-                        if re.match(r"\s*ORS\s+.+?\b(?:is\s+amended\s+to\s+read|(?:is|are)\s+repealed)\b", added_body.text, re.S):
+                        if re.match(r"\s*ORS\s+.+?\b(?:is\s+amended\s+(?:to\s+read|as\s+follows)|(?:is|are)\s+repealed)\b", added_body.text, re.S):
                             continue
                         added_tokens = token_stream(added_body)
                         for token in added_tokens:
