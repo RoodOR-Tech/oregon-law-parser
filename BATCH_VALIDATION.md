@@ -94,13 +94,16 @@ python tools/stage_portable_ar_sources.py --from-year 2016 --to-year 2025 --outp
 ```
 
 The dedicated staging workflow uses only the official Oregon Legislature
-publication URL pattern and preserves the exact downloaded bytes, digest,
+publication filenames (including older variations) and preserves the exact downloaded bytes, digest,
 printed-identity check, page count, and refusal/failure status per year.
-Missing or ambiguous annual tables are not interpreted as zero references.
+Missing or ambiguous annual tables are not interpreted as zero references. The 2020 combined publication candidates are explicitly recorded and must pass printed identity and heading checks.
 The staged sources are **not normalized or independently reviewed yet**;
 no new expectations or certification claims are generated from acquisition
 alone. Future reconciliation must preserve repeated section references,
 ranges, conditional/overturned-veto provisions, and separate ADD evidence.
+The chapter 564 (2025) regression additionally compares all 48 direct
+act-section references with the pinned independent 2025 A/R table, pages
+12–13; it is a focused control, not a claim for the complete table.
 
 ## Resume and review
 

@@ -1,10 +1,12 @@
 """Public-source regressions from the ten-year operational validation."""
 import hashlib
+import json
+from collections import Counter
 from pathlib import Path
 import unittest
 
 from parser.amendments import parse_session
-from parser.extract import html_document, pdf_document
+from parser.extract import html_document, pdf_document, reading_regions
 from parser.review import classify
 
 
@@ -141,6 +143,56 @@ class HistoricalConditionsTests(unittest.TestCase):
         adds = {a["session_law_section"] for a in result["actions"] if a["action_type"] == "ADD"}
         self.assertTrue(((set(str(n) for n in range(1,44)) - {"16"}) | {"19a", "26a"}) <= adds)
         self.assertNotIn("16", adds)
+
+    def test_full_width_heading_with_space_at_gutter_between_rules(self):
+        def glyphs(text, x, y, width=4):
+            return [dict(text=c, x0=x+i*width, x1=x+(i+1)*width, top=y, bottom=y+8)
+                    for i,c in enumerate(text)]
+        # Full-width heading has one space at the midpoint (50); the
+        # adjacent two-column band has a large gutter, not a word space.
+        # Explicitly place a space across the centre between letters.
+        heading = glyphs("SECTION 64. is amended", 4, 20)
+        # At x=48..52 the space between SECTION 64. and is crosses mid.
+        self.assertEqual(heading[11]["text"], " ")
+        chars = (heading + glyphs("left1", 0, 45) + glyphs("right1", 65, 45)
+                 + glyphs("left2", 0, 55) + glyphs("right2", 65, 55))
+        regions = reading_regions(chars, 50, rule_positions=[35])
+        self.assertEqual(["".join(c["text"] for c in r) for r in regions],
+                         ["SECTION 64. is amended", "left1left2", "right1right2"])
+
+    def test_printed_full_width_heading_between_mileage_tables(self):
+        # Page 42 of the official 2017 chapter 750 PDF, SHA-256
+        # 82b90a154b0d4671fde6ea32c7e14a7efdf84f381c50fcce46f7f4a303ad10e9.
+        # Extracted as a single page with pypdf to keep the fixture small;
+        # the actual layout, characters and graphical rules are retained.
+        data = (ROOT / "tests" / "fixtures" / "2017orlaw0750-page42.pdf").read_bytes()
+        self.assertEqual(hashlib.sha256(data).hexdigest(),
+                         "faadeea43f38cc86f4c87546a28e466c9d7584e5fef00aef97aff35f623c799d")
+        text = pdf_document(data).text
+        self.assertIn("SECTION 64. ORS 825.476, as amended by section 63 of this 2017 Act, is amended to read:", text)
+        self.assertIn("825.476. [(1) For the period beginning on January 1, 2018, and ending on December 31, 2019:]", text)
+
+    def test_full_width_drawn_fee_schedule_rules_preserve_column_order(self):
+        result = self.fixture(2025, 564, "3d792e6d0e561630f9b482c69fc09a3cbd941ea345f2f1a07dce5a42a084813e")
+        self.assertEqual(result["bill_number"], "HB 2342")
+        self.assertEqual(result["clause_count"], 102)
+        self.assertEqual(len(result["actions"]), 48)
+        reference = json.loads((ROOT / "tests" / "fixtures" / "2025-ch564-ar-references.json").read_text())
+        key = lambda a: (a["session_law_section"], a["action_type"], a["affected_ors_section"])
+        self.assertEqual(Counter(map(key, reference["references"])),
+                         Counter(map(key, result["actions"])))
+        actions = [a for a in result["actions"] if a["affected_ors_section"] == "497.061"]
+        self.assertEqual([a["session_law_section"] for a in actions], ["1", "6", "8"])
+        for a in actions:
+            self.assertIn("STURGEON PROPAGATION PERMIT", a["raw_diff_text"])
+            self.assertNotIn("SECTION 3a.", a["raw_diff_text"])
+            self.check_tokens(a)
+        diagnostic = next(d for d in result["diagnostics"] if d["clause"] == "3a")
+        self.assertTrue(" ".join(diagnostic["text"].split()).startswith(
+            "If House Bill 2343 becomes law, section 3 of this 2025 Act"))
+        for d in result["diagnostics"]:
+            if d["clause"] in {"2", "7", "9"}:
+                self.assertNotIn("SECTION", d["text"])
 
     def test_deletion_note_without_amendment_qualifier(self):
         result = self.fixture(2025, 268, "ad2bab8caefe686b66a55238e80ea60d5d0c9a3337b3f321caa3bbb535a2ee30")

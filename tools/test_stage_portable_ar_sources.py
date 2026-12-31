@@ -50,6 +50,17 @@ class IndependentStageTests(unittest.TestCase):
                 with self.assertRaises(ValueError):
                     inspect_header(b"%PDF test", 2024)
 
+    def test_combined_2020_publication_requires_actual_table_heading(self):
+        first = "OREGON LAWS 2020 REGULAR SESSION A-1 SENATE AND HOUSE BILLS ENACTED"
+        pdf = FakePDF(first)
+        pdf.pages.append(HeaderPage(self.header.replace("2024", "2020")))
+        with patch("stage_portable_ar_sources.pdfplumber.open", return_value=pdf):
+            self.assertEqual(inspect_header(b"%PDF test", 2020), 2)
+        pdf.pages[1] = HeaderPage(self.header.replace("2024", "2020").replace("REGULAR", "FIRST SPECIAL"))
+        with patch("stage_portable_ar_sources.pdfplumber.open", return_value=pdf):
+            with self.assertRaisesRegex(ValueError, "table heading"):
+                inspect_header(b"%PDF test", 2020)
+
     def test_partial_acquisition_preserves_source_and_never_certifies(self):
         with TemporaryDirectory() as directory:
             with patch("stage_portable_ar_sources.pdfplumber.open", return_value=FakePDF(self.header)):
